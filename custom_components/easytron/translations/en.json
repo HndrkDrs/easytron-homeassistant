@@ -1,23 +1,309 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "EASYTRON Stiebel Eltron heatapp",
-        "description": "Connect to the local heatapp Zentrale base station.",
+        "title": "Connect EASYTRON",
+        "description": "Sign in to the local base station with the same login as on its web page.",
         "data": {
-          "host": "Host or IP",
+          "host": "Host",
           "username": "Username",
           "password": "Password"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the base station in your network.",
+          "username": "The user you sign in with on the web page of the base station.",
+          "password": "The password of this user."
+        }
+      },
+      "discovery_confirm": {
+        "title": "EASYTRON found",
+        "description": "A base station was found at {host}. Sign in with the same login as on its web page.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The user you sign in with on the web page of the base station.",
+          "password": "The password of this user."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The base station at {host} rejected the login.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The user you sign in with on the web page of the base station.",
+          "password": "The password of this user."
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "description": "Change the address or the login of the base station.",
+        "data": {
+          "host": "Host",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the base station in your network.",
+          "username": "The user you sign in with on the web page of the base station.",
+          "password": "The password of this user."
         }
       }
     },
     "error": {
-      "cannot_connect": "Could not reach the base station.",
-      "invalid_auth": "Invalid username or password.",
-      "unknown": "Unexpected error."
+      "cannot_connect": "The base station cannot be reached.",
+      "invalid_auth": "Wrong username or password.",
+      "unknown": "Unexpected error. Details are in the log."
     },
     "abort": {
-      "already_configured": "This EASYTRON base station is already configured."
+      "already_configured": "This base station is already set up.",
+      "already_in_progress": "This base station is already being set up.",
+      "cannot_connect": "There is no EASYTRON base station at this address.",
+      "reauth_successful": "Signed in again.",
+      "reconfigure_successful": "The connection was changed.",
+      "wrong_device": "There is a different base station at this address."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "all_rooms_standby": {
+        "name": "All rooms in standby"
+      },
+      "failed": {
+        "name": "Device failure"
+      },
+      "heating_active": {
+        "name": "Heating"
+      },
+      "internet": {
+        "name": "Internet connection"
+      },
+      "interview_complete": {
+        "name": "Pairing complete"
+      },
+      "maintenance": {
+        "name": "Service mode"
+      },
+      "network_heal_running": {
+        "name": "Network reorganization"
+      },
+      "standby": {
+        "name": "Standby"
+      }
+    },
+    "button": {
+      "reorganize": {
+        "name": "Reorganize Z-Wave network"
+      },
+      "start_exclusion": {
+        "name": "Start Z-Wave exclusion"
+      },
+      "start_inclusion": {
+        "name": "Start Z-Wave inclusion"
+      },
+      "stop_learnmode": {
+        "name": "Stop inclusion or exclusion"
+      }
+    },
+    "number": {
+      "day_temperature": {
+        "name": "Day temperature"
+      },
+      "night_temperature": {
+        "name": "Night temperature"
+      }
+    },
+    "sensor": {
+      "average_battery": {
+        "name": "Average battery"
+      },
+      "client_address": {
+        "name": "Client address"
+      },
+      "controller_state": {
+        "name": "Controller state"
+      },
+      "direct_nodes": {
+        "name": "Directly connected devices"
+      },
+      "failed_devices": {
+        "name": "Failed devices"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "home_id": {
+        "name": "Z-Wave home ID"
+      },
+      "last_seen": {
+        "name": "Last contact"
+      },
+      "max_temperature": {
+        "name": "Maximum temperature"
+      },
+      "mesh_built": {
+        "name": "Devices with neighbours"
+      },
+      "mesh_size": {
+        "name": "Mesh size"
+      },
+      "min_battery": {
+        "name": "Lowest battery"
+      },
+      "min_temperature": {
+        "name": "Minimum temperature"
+      },
+      "network_heal_last_start": {
+        "name": "Last network reorganization"
+      },
+      "node_id": {
+        "name": "Z-Wave node ID"
+      },
+      "offline_devices": {
+        "name": "Devices without contact"
+      },
+      "routed_nodes": {
+        "name": "Indirectly connected devices"
+      },
+      "signal_age": {
+        "name": "Age of last radio message"
+      },
+      "system_errors": {
+        "name": "System errors"
+      },
+      "total_devices": {
+        "name": "Devices"
+      }
+    },
+    "time": {
+      "day_start": {
+        "name": "Start of day"
+      },
+      "night_start": {
+        "name": "Start of night"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "The base station rejected the login."
+    },
+    "invalid_schedule": {
+      "message": "Day has to start before night, and the current schedule has to be known."
+    },
+    "kept_off": {
+      "message": "The base station keeps this room off."
+    },
+    "manual_needs_target": {
+      "message": "Set a target temperature to leave the schedule."
+    },
+    "no_devices": {
+      "message": "The base station reports no devices. It may still be starting."
+    },
+    "not_loaded": {
+      "message": "No matching EASYTRON base station is loaded."
+    },
+    "request_failed": {
+      "message": "The request to the base station failed: {error}"
+    },
+    "request_rejected": {
+      "message": "The base station rejected the request: {message}"
+    },
+    "schedule_differs": {
+      "message": "The base station stored a different schedule for {room}."
+    },
+    "several_stations": {
+      "message": "Several base stations are loaded. Select one of them."
+    },
+    "standby_differs": {
+      "message": "These rooms did not change to the expected standby state: {rooms}"
+    },
+    "unknown_room": {
+      "message": "There is no room with the ID {room_id}."
+    },
+    "unknown_schedule": {
+      "message": "The schedule of this room is unknown."
+    },
+    "unknown_temperature": {
+      "message": "The base station reports no temperature for this preset."
+    },
+    "wrong_device": {
+      "message": "There is a different base station at {host}. Change the address of this entry."
+    }
+  },
+  "issues": {
+    "silent_devices": {
+      "title": "{count} heating devices without contact",
+      "description": "The base station has not heard from these devices for more than a day:\n\n{devices}\n\nCheck or replace their batteries. If that does not help, move the device closer to the base station or a repeater for a test. The message disappears as soon as all devices report again."
+    }
+  },
+  "services": {
+    "network_heal": {
+      "name": "Reorganize Z-Wave network",
+      "description": "Lets all devices search for their neighbours again. This takes about 50 minutes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Base station",
+          "description": "Only needed if you use several base stations."
+        }
+      }
+    },
+    "remove_device": {
+      "name": "Remove device",
+      "description": "Removes a device from the base station without excluding it from the radio network.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Base station",
+          "description": "Only needed if you use several base stations."
+        },
+        "device_id": {
+          "name": "Device ID",
+          "description": "The ID the base station uses for the device. It is part of the diagnostics."
+        }
+      }
+    },
+    "set_room_target_temperature": {
+      "name": "Set room temperature",
+      "description": "Sets the current target of a room. The thermostats fetch it when they wake up, about every five minutes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Base station",
+          "description": "Only needed if you use several base stations."
+        },
+        "room_id": {
+          "name": "Room ID",
+          "description": "The number the base station uses for the room."
+        },
+        "temperature": {
+          "name": "Temperature",
+          "description": "The new target."
+        }
+      }
+    },
+    "start_exclusion": {
+      "name": "Start Z-Wave exclusion",
+      "description": "Allows removing a device from the radio network for about 28 seconds.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Base station",
+          "description": "Only needed if you use several base stations."
+        }
+      }
+    },
+    "start_inclusion": {
+      "name": "Start Z-Wave inclusion",
+      "description": "Allows adding a device to the radio network for about 28 seconds.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Base station",
+          "description": "Only needed if you use several base stations."
+        }
+      }
     }
   }
 }

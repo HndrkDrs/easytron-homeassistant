@@ -1,100 +1,96 @@
 """Button platform for EASYTRON."""
+
 from __future__ import annotations
 
-import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
 
-from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.button import (
+    ButtonDeviceClass,
+    ButtonEntity,
+    ButtonEntityDescription,
+)
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
-from .coordinator import EasytronCoordinator
+from .api import EasytronClient
+from .coordinator import EasytronConfigEntry
 from .entity import EasytronSystemEntity
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class EasytronButtonDescription(ButtonEntityDescription):
+    """Describes a button of the base station."""
+
+    press_fn: Callable[[EasytronClient], Awaitable[dict[str, Any]]]
+
+
+# Everything that changes the radio network has to be enabled by the user first.
+BUTTONS = (
+    EasytronButtonDescription(
+        key="reboot",
+        device_class=ButtonDeviceClass.RESTART,
+        entity_category=EntityCategory.CONFIG,
+        press_fn=lambda client: client.reboot(),
+    ),
+    EasytronButtonDescription(
+        key="reorganize",
+        translation_key="reorganize",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        press_fn=lambda client: client.reorganize(),
+    ),
+    EasytronButtonDescription(
+        key="start_inclusion",
+        translation_key="start_inclusion",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        press_fn=lambda client: client.start_inclusion(),
+    ),
+    EasytronButtonDescription(
+        key="start_exclusion",
+        translation_key="start_exclusion",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        press_fn=lambda client: client.start_exclusion(),
+    ),
+    EasytronButtonDescription(
+        key="stop_learnmode",
+        translation_key="stop_learnmode",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        press_fn=lambda client: client.stop_learnmode(),
+    ),
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: EasytronConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coord: EasytronCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    """Set up the buttons."""
     async_add_entities(
-        [
-            EasytronReorganizeButton(coord),
-            EasytronRebootButton(coord),
-            EasytronRefreshButton(coord),
-            EasytronStartInclusionButton(coord),
-            EasytronStartExclusionButton(coord),
-            EasytronStopLearnModeButton(coord),
-        ]
+        EasytronButton(entry.runtime_data, description) for description in BUTTONS
     )
 
 
-class _Base(EasytronSystemEntity, ButtonEntity):
-    _attr_entity_category = EntityCategory.CONFIG
+class EasytronButton(EasytronSystemEntity, ButtonEntity):
+    """Triggers something on the base station."""
 
+    entity_description: EasytronButtonDescription
 
-class EasytronReorganizeButton(_Base):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_reorganize"
-        self._attr_name = "Reorganize Z-Wave network"
-
-    async def async_press(self) -> None:
-        await self.coordinator.client.reorganize()
-        await self.coordinator.async_request_refresh()
-
-
-class EasytronRebootButton(_Base):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_reboot"
-        self._attr_name = "Reboot base station"
+    def __init__(self, coordinator, description) -> None:
+        """Initialize the button."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
 
     async def async_press(self) -> None:
-        _LOGGER.warning("EASYTRON reboot pressed — device will be unreachable for ~3 minutes")
-        await self.coordinator.client.reboot()
-
-
-class EasytronRefreshButton(_Base):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_refresh"
-        self._attr_name = "Refresh data"
-
-    async def async_press(self) -> None:
-        await self.coordinator.async_request_refresh()
-
-
-class EasytronStartInclusionButton(_Base):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_start_inclusion"
-        self._attr_name = "Start Z-Wave inclusion (28s)"
-
-    async def async_press(self) -> None:
-        await self.coordinator.client.start_inclusion()
-
-
-class EasytronStartExclusionButton(_Base):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_start_exclusion"
-        self._attr_name = "Start Z-Wave exclusion (28s)"
-
-    async def async_press(self) -> None:
-        await self.coordinator.client.start_exclusion()
-
-
-class EasytronStopLearnModeButton(_Base):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_stop_learnmode"
-        self._attr_name = "Stop learn mode"
-
-    async def async_press(self) -> None:
-        await self.coordinator.client.stop_learnmode()
+        """Send the request."""
+        await self.coordinator.async_request(
+            self.entity_description.press_fn(self.coordinator.client)
+        )

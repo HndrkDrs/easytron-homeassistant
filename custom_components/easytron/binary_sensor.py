@@ -1,214 +1,225 @@
 """Binary sensor platform for EASYTRON."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
+    DOMAIN as BINARY_SENSOR_DOMAIN,
     BinarySensorDeviceClass,
     BinarySensorEntity,
+    BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import (
-    DOMAIN,
-    OFFLINE_THRESHOLD_SECONDS,
-    ROOMSTATUS_ACTIVE_CODES,
-    ROOMSTATUS_STANDBY_CODES,
-    TYPE_THERMOSTAT,
+from .const import ROOMSTATUS_HEATING_OFFSET
+from .coordinator import DeviceState, EasytronConfigEntry, EasytronData, RoomState
+from .entity import (
+    EasytronDeviceEntity,
+    EasytronRoomEntity,
+    EasytronSystemEntity,
+    async_add_devices_and_rooms,
 )
-from .coordinator import EasytronCoordinator
-from .entity import EasytronDeviceEntity, EasytronRoomEntity, EasytronSystemEntity
+
+# The coordinator reads all data at once.
+PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeviceBinarySensorDescription(BinarySensorEntityDescription):
+    """Describes a binary sensor of a Z-Wave device."""
+
+    value_fn: Callable[[DeviceState], bool | None]
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoomBinarySensorDescription(BinarySensorEntityDescription):
+    """Describes a binary sensor of a room."""
+
+    value_fn: Callable[[RoomState], bool | None]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SystemBinarySensorDescription(BinarySensorEntityDescription):
+    """Describes a binary sensor of the base station."""
+
+    value_fn: Callable[[EasytronData], bool | None]
+    attributes_fn: Callable[[EasytronData], dict[str, Any]] | None = None
+
+
+def _is_heating(data: EasytronData) -> bool | None:
+    """Return None if nothing reports a heat demand at all."""
+    if any(
+        room.status_offset == ROOMSTATUS_HEATING_OFFSET for room in data.rooms.values()
+    ):
+        return True
+    flags = [d.calls_for_heat for d in data.devices.values()]
+    return True if True in flags else False if False in flags else None
+
+
+def _all_rooms_standby(data: EasytronData) -> bool | None:
+    states = [room.is_standby for room in data.rooms.values()]
+    if False in states:
+        return False
+    return True if states and None not in states else None
+
+
+DEVICE_BINARY_SENSORS = (
+    DeviceBinarySensorDescription(
+        key="online",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: device.is_online,
+    ),
+    DeviceBinarySensorDescription(
+        key="failed",
+        translation_key="failed",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda device: device.is_failed,
+    ),
+    DeviceBinarySensorDescription(
+        key="interview_complete",
+        translation_key="interview_complete",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda device: device.interview_done,
+    ),
+)
+
+ROOM_BINARY_SENSORS = (
+    RoomBinarySensorDescription(
+        key="standby",
+        translation_key="standby",
+        value_fn=lambda room: room.is_standby,
+    ),
+)
+
+SYSTEM_BINARY_SENSORS = (
+    SystemBinarySensorDescription(
+        key="heating_active",
+        translation_key="heating_active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        value_fn=_is_heating,
+    ),
+    SystemBinarySensorDescription(
+        key="all_rooms_standby",
+        translation_key="all_rooms_standby",
+        value_fn=_all_rooms_standby,
+        attributes_fn=lambda data: {
+            "standby_rooms": [r.name for r in data.rooms.values() if r.is_standby],
+            "active_rooms": [
+                r.name for r in data.rooms.values() if r.is_standby is False
+            ],
+            "unknown_rooms": [
+                r.name for r in data.rooms.values() if r.is_standby is None
+            ],
+        },
+    ),
+    SystemBinarySensorDescription(
+        key="maintenance",
+        translation_key="maintenance",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: data.system.on_maintenance,
+    ),
+    SystemBinarySensorDescription(
+        key="reorg_running",
+        translation_key="network_heal_running",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.reorganization_running,
+    ),
+    SystemBinarySensorDescription(
+        key="internet",
+        translation_key="internet",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.internet,
+    ),
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: EasytronConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coord: EasytronCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    entities: list = []
-
-    for did in coord.data.devices:
-        entities.append(EasytronDeviceOnlineBinarySensor(coord, did))
-        entities.append(EasytronDeviceFailedBinarySensor(coord, did))
-        entities.append(EasytronDeviceInterviewBinarySensor(coord, did))
-
-    for rid in coord.data.rooms:
-        entities.append(EasytronRoomStandbyBinarySensor(coord, rid))
-
-    entities.extend(
-        [
-            EasytronHeatingActiveBinarySensor(coord),
-            EasytronMaintenanceBinarySensor(coord),
-            EasytronInternetBinarySensor(coord),
-            EasytronAllRoomsStandbyBinarySensor(coord),
-        ]
+    """Set up the binary sensors."""
+    coordinator = entry.runtime_data
+    async_add_entities(
+        EasytronSystemBinarySensor(coordinator, description)
+        for description in SYSTEM_BINARY_SENSORS
     )
-    async_add_entities(entities)
+    async_add_devices_and_rooms(
+        entry,
+        async_add_entities,
+        for_device=lambda device: [
+            EasytronDeviceBinarySensor(coordinator, device, description)
+            for description in DEVICE_BINARY_SENSORS
+        ],
+        for_room=lambda room: [
+            EasytronRoomBinarySensor(coordinator, room, description)
+            for description in ROOM_BINARY_SENSORS
+        ],
+    )
 
 
-class EasytronDeviceOnlineBinarySensor(EasytronDeviceEntity, BinarySensorEntity):
-    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
+class EasytronDeviceBinarySensor(EasytronDeviceEntity, BinarySensorEntity):
+    """A binary sensor of a Z-Wave device."""
 
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_online"
-        self._attr_name = "Online"
+    entity_description: DeviceBinarySensorDescription
 
-    @property
-    def is_on(self) -> bool:
-        d = self.device
-        if not d:
-            return False
-        if d.is_failed:
-            return False
-        if d.last_response is None:
-            return True
-        age = datetime.now(tz=timezone.utc).timestamp() - d.last_response
-        return age < OFFLINE_THRESHOLD_SECONDS
-
-
-class EasytronDeviceFailedBinarySensor(EasytronDeviceEntity, BinarySensorEntity):
-    _attr_device_class = BinarySensorDeviceClass.PROBLEM
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_failed"
-        self._attr_name = "Failed"
-
-    @property
-    def is_on(self) -> bool:
-        d = self.device
-        return bool(d and d.is_failed)
-
-
-class EasytronDeviceInterviewBinarySensor(EasytronDeviceEntity, BinarySensorEntity):
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_interview_complete"
-        self._attr_name = "Interview complete"
-
-    @property
-    def is_on(self) -> bool:
-        d = self.device
-        return bool(d and d.interview_done)
-
-
-class EasytronHeatingActiveBinarySensor(EasytronSystemEntity, BinarySensorEntity):
-    _attr_device_class = BinarySensorDeviceClass.HEAT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_heating_active"
-        self._attr_name = "Heating active"
-
-    @property
-    def is_on(self) -> bool:
-        # Any thermostat reporting a call-for-heat flag in its instances.
-        for d in self.coordinator.data.devices.values():
-            if d.type != TYPE_THERMOSTAT:
-                continue
-            for inst in d.instances:
-                if (
-                    inst.get("heatingActive")
-                    or inst.get("calling")
-                    or inst.get("callForHeat")
-                ):
-                    return True
-            if d.raw.get("callForHeat") or d.raw.get("heatingActive"):
-                return True
-        return False
-
-
-class EasytronMaintenanceBinarySensor(EasytronSystemEntity, BinarySensorEntity):
-    _attr_device_class = BinarySensorDeviceClass.PROBLEM
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_maintenance"
-        self._attr_name = "In service mode"
-
-    @property
-    def is_on(self) -> bool:
-        return bool(self.coordinator.data.system.on_maintenance)
-
-
-class EasytronRoomStandbyBinarySensor(EasytronRoomEntity, BinarySensorEntity):
-    """On when the room is in heatapp standby (target pinned to min)."""
-
-    def __init__(self, coord, room_id: int) -> None:
-        super().__init__(coord, room_id)
-        self._attr_unique_id = f"easytron_{self._host}_room_{room_id}_standby"
-        self._attr_name = "Standby"
+    def __init__(self, coordinator, device, description) -> None:
+        """Initialize the binary sensor."""
+        super().__init__(coordinator, device, description.key)
+        self.entity_description = description
 
     @property
     def is_on(self) -> bool | None:
-        r = self.room
-        if not r or r.roomstatus is None:
-            return None
-        if r.roomstatus in ROOMSTATUS_STANDBY_CODES:
-            return True
-        if r.roomstatus in ROOMSTATUS_ACTIVE_CODES:
-            return False
-        return None
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        r = self.room
-        return {"roomstatus": r.roomstatus if r else None}
+        """Return the state."""
+        return self.entity_description.value_fn(self.device)
 
 
-class EasytronAllRoomsStandbyBinarySensor(EasytronSystemEntity, BinarySensorEntity):
-    """On when every room is in standby (ISG mode-change trigger)."""
+class EasytronRoomBinarySensor(EasytronRoomEntity, BinarySensorEntity):
+    """A binary sensor of a room."""
 
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_all_rooms_standby"
-        self._attr_name = "All rooms standby"
+    entity_description: RoomBinarySensorDescription
+
+    def __init__(self, coordinator, room, description) -> None:
+        """Initialize the binary sensor."""
+        super().__init__(coordinator, room, BINARY_SENSOR_DOMAIN, description.key)
+        self.entity_description = description
 
     @property
     def is_on(self) -> bool | None:
-        rooms = list((self.coordinator.data.rooms or {}).values())
-        considered = [r for r in rooms if r.roomstatus is not None]
-        if not considered:
-            return None
-        return all(r.roomstatus in ROOMSTATUS_STANDBY_CODES for r in considered)
+        """Return the state."""
+        return self.entity_description.value_fn(self.room)
+
+
+class EasytronSystemBinarySensor(EasytronSystemEntity, BinarySensorEntity):
+    """A binary sensor of the base station."""
+
+    entity_description: SystemBinarySensorDescription
+
+    def __init__(self, coordinator, description) -> None:
+        """Initialize the binary sensor."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
 
     @property
-    def extra_state_attributes(self) -> dict:
-        rooms = list((self.coordinator.data.rooms or {}).values())
-        standby = [r.name for r in rooms if r.roomstatus in ROOMSTATUS_STANDBY_CODES]
-        active = [r.name for r in rooms if r.roomstatus in ROOMSTATUS_ACTIVE_CODES]
-        unknown = [
-            r.name for r in rooms
-            if r.roomstatus is not None
-            and r.roomstatus not in ROOMSTATUS_STANDBY_CODES
-            and r.roomstatus not in ROOMSTATUS_ACTIVE_CODES
-        ]
-        return {
-            "standby_rooms": standby,
-            "active_rooms": active,
-            "unknown_rooms": unknown,
-        }
-
-
-class EasytronInternetBinarySensor(EasytronSystemEntity, BinarySensorEntity):
-    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_internet"
-        self._attr_name = "Internet"
+    def is_on(self) -> bool | None:
+        """Return the state."""
+        return self.entity_description.value_fn(self.coordinator.data)
 
     @property
-    def is_on(self) -> bool:
-        return bool(self.coordinator.data.system.internet)
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return more details if there are any."""
+        attributes_fn = self.entity_description.attributes_fn
+        return attributes_fn(self.coordinator.data) if attributes_fn else None

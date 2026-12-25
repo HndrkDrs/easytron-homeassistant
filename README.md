@@ -1,146 +1,198 @@
-# EASYTRON (Stiebel Eltron heatapp) — Home Assistant integration
+# EASYTRON (Stiebel Eltron heatapp) for Home Assistant
 
-A local-polling Home Assistant custom integration for the **Stiebel Eltron
-EASYTRON** ("heatapp Zentrale") base station. After you sign in once, every
-paired Z-Wave device on your EASYTRON — thermostats, room sensors, floor
-heating actuators, and repeaters — is automatically discovered and exposed
-as Home Assistant entities, along with system-level diagnostics and control
-buttons.
+Control the radiator thermostats and floor heating of a **Stiebel Eltron
+EASYTRON Connect** base station from Home Assistant. Every heating room becomes
+a thermostat. The integration talks to the base station in your own network; no
+cloud is involved.
 
-> Works with the local web API on the EASYTRON itself (no cloud required).
-> Tested against `heatapp-Software-Zentrale` firmware 2.2.x.
+This is an unofficial project, not affiliated with Stiebel Eltron or EbV. It is
+based on [siperdudeuk/easytron-homeassistant](https://github.com/siperdudeuk/easytron-homeassistant).
 
-## Features
+## Supported devices
 
-### Per-device entities (auto-discovered)
-- Temperature sensor
-- Battery percentage
-- Last seen timestamp
-- Z-Wave node ID
-- Last radio frame age (with mesh neighbours as an attribute)
-- Online / failed / interview-complete binary sensors
-- Each device grouped in HA as its own *Device*
+- Base station EASYTRON Connect (`EZE`, "heatapp-Software-Zentrale"), tested
+  with firmware 2.2.39533
+- Everything paired with it: radiator thermostats, room sensors, floor heating
+  controllers and Z-Wave repeaters
 
-### Per-room entities
-- **Climate** entity with current temperature, target temperature*, HEAT/OFF
-  modes, and call-for-heat indication
-- Min / max temperature numbers
-- Heating active switch
+Other base stations from the heatapp! family use a similar interface and may
+work, but have not been tested.
 
-### System-level / hub entities
-- Controller state
-- Z-Wave home ID
-- Firmware version
-- Total / failed / offline device counts
-- Average and minimum battery levels (with the worst device as an attribute)
-- Mesh size and number of nodes with mesh neighbours
-- Reorganization status & last run timestamp
-- Remote heat-pump-gateway IP
-- System errors (count + list attribute)
-- Heating active, in service mode, internet status binary sensors
+## What you can do with it
 
-### Buttons
-- Reorganize Z-Wave network (heal)
-- Reboot EASYTRON
-- Refresh data
-- Start inclusion mode (`~28s window`)
-- Start exclusion mode (`~28s window`)
-- Stop learn mode
-
-### Services
-- `easytron.start_inclusion` — start include mode
-- `easytron.start_exclusion` — start exclude mode
-- `easytron.network_heal` — trigger reorganize
-- `easytron.remove_device` — remove a device from the heatapp database
-  (uses the safe `removedevice` endpoint, never `markandremovedevice`)
-- `easytron.set_room_target_temperature` — *stubbed (see Limitations)*
-
-\* See *Limitations* below for caveats around target temperature writes.
+- Lower single rooms when nobody is there, or when a window is open
+- Follow the schedule stored in the base station and change it from Home
+  Assistant
+- Get a message when a thermostat loses contact or its battery runs low
 
 ## Installation
 
-### HACS (recommended)
-1. In HACS go to **Integrations → ⋮ → Custom repositories**
-2. Add `https://github.com/siperdudeuk/easytron-homeassistant` as category
-   **Integration**
-3. Install **EASYTRON (Stiebel Eltron heatapp)**
-4. Restart Home Assistant
-5. **Settings → Devices & Services → Add Integration → EASYTRON**
+Requires Home Assistant 2026.10 or newer.
 
-### Manual
-1. Copy `custom_components/easytron/` into your HA `config/custom_components/`
-2. Restart Home Assistant
-3. Add the integration via the UI as above
+1. In HACS open **⋮ → Custom repositories** and add
+   `https://github.com/HndrkDrs/easytron-homeassistant` as **Integration**.
+2. Download **EASYTRON (Stiebel Eltron heatapp)** and restart Home Assistant.
+3. Open **Settings → Devices & services**. If the base station was discovered,
+   select **Add** there. Otherwise select **Add integration → EASYTRON**.
 
-## Configuration
+Without HACS, copy `custom_components/easytron` into the `custom_components`
+folder of your configuration and restart.
 
-When prompted:
+| Field | Meaning |
+|---|---|
+| Host | IP address or host name of the base station. It follows a changed address if discovery works in your network. |
+| Username | The user for the web page of the base station, `Expert` by default |
+| Password | The password of this user |
 
-| Field | Description | Default |
-|------|-------------|---------|
-| Host | The local IP or hostname of your EASYTRON base station | *(none — required)* |
-| Username | EASYTRON expert/installer login | `Expert` |
-| Password | Expert password | `Expert` |
+There are no further options. Address and login can be changed later with
+**⋮ → Reconfigure**. If the base station rejects the login, Home Assistant asks
+for it again.
 
-The integration validates the connection by performing a full login + ping
-before adding the entry. Once configured, all paired devices on your
-EASYTRON are auto-discovered on the next coordinator refresh (no manual
-device list to maintain).
+## Install updates automatically
 
-## How it works
+HACS checks custom repositories for new versions only every two days. With the
+included blueprint, a new release is installed within about ten minutes:
 
-The EASYTRON base station runs a local HTTP API on port 80. The integration:
+1. Add the integration **Feedreader** with the address
+   `https://github.com/HndrkDrs/easytron-homeassistant/releases.atom`.
+2. Import the blueprint:
 
-1. Performs a challenge / response login (MD5-based hash) to get a session
-   token
-2. Decrypts the session token using AES-256-CBC with a key derived from
-   your password
-3. Polls the gateway endpoints (`dbmodules`, `allmodules`, etc.) every
-   30 seconds and builds Home Assistant entities for everything it finds
-4. Uses the Z-Way HTTP API on port 8083 (read-only) for additional Z-Wave
-   mesh and routing diagnostics
+   [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FHndrkDrs%2Feasytron-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Feasytron%2Fauto_update.yaml)
+3. Create an automation from it. Select the feed and the update entity that HACS
+   created for this integration.
 
-No data leaves your network. Cloud (`heatapp.de`) is never contacted.
+Home Assistant **restarts by itself** after an update, because new code is only
+used after a restart. This can be switched off. Pre-releases and older versions
+are ignored, and there is no restart if the installation failed. The code runs
+unattended in your Home Assistant, so only use this with repositories you trust.
 
-## Limitations / known issues
+## Entities
 
-- **Target temperature writes are not implemented** — the heatapp setpoint
-  endpoint hasn't been fully reverse engineered. Climate `set_temperature`,
-  the room min/max numbers, and the `set_room_target_temperature` service
-  log a warning and no-op for now. Read-side temperature monitoring is
-  fully functional.
-- **Room min/max bounds and the heating-active switch** are read-only at
-  the moment for the same reason.
-- **Single config entry** — only one EASYTRON per HA installation is
-  currently supported (multiple entries with different hosts have not
-  been tested).
-- **Inclusion / exclusion windows are fixed at ~28s by the Z-Wave protocol**
-  and cannot be extended. The corresponding buttons fire one window each.
-- The integration **never** calls `markandremovedevice` (which is
-  unsafe — it removes the device from the radio as well as the heatapp
-  database, and can take working devices offline). Use the
-  `easytron.remove_device` service / button which uses the safe
-  `removedevice` endpoint.
+Entries marked with ○ are disabled at first. Enable them on the device page.
 
-## Compatibility
+**Per room**
 
-Tested with:
+| Entity | Meaning |
+|---|---|
+| Thermostat | `auto` follows the schedule, `heat` is a target set by hand, `off` is standby. The presets `comfort` and `sleep` use the day and night temperature. |
+| Day temperature, night temperature | The two temperatures of the schedule |
+| Start of day, start of night | Shows the first weekday, changes all weekdays. 00:00 as start of night means the end of the day. |
+| Standby | Whether the room is off |
+| ○ Minimum and maximum temperature | Limits for the target, read-only |
 
-- EASYTRON heatapp Software Zentrale, firmware 2.2.39533
-- Z-Wave network with thermostats (radiator actuators), room sensors,
-  multi-port floor heating controllers, and Aeotec Range Extender 7
-  repeaters
+**Per device**: temperature, battery, last contact and connectivity;
+○ device failure, pairing complete, Z-Wave node ID, age of the last radio message
 
-Other Stiebel Eltron / EBV Elektronik branded heatapp gateways
-(`gateway` productType rather than `zentrale`) may work but have not been
-tested — the integration uses the `/shared-gw/` endpoint prefix that the
-`zentrale` product requires.
+**Base station**: heating, all rooms in standby, service mode, devices without
+contact, lowest battery, system errors and a restart button; ○ values about the
+Z-Wave network, and buttons for pairing and reorganizing it
 
-## Disclaimer
+A repair message appears if a battery powered device had no contact for more than
+a day.
 
-This is an unofficial integration. It is not affiliated with or endorsed
-by Stiebel Eltron, EBV Elektronik, or the heatapp software developers.
+## Actions
+
+All actions accept `config_entry_id`. It is only needed with several base
+stations.
+
+| Action | Fields | Meaning |
+|---|---|---|
+| `easytron.set_room_target_temperature` | `room_id`, `temperature` | Sets the target of a room by its number. `climate.set_temperature` does the same for a thermostat. |
+| `easytron.start_inclusion` | – | Allows pairing a device for about 28 seconds |
+| `easytron.start_exclusion` | – | Allows unpairing a device for about 28 seconds |
+| `easytron.network_heal` | – | Reorganizes the Z-Wave network, takes about 50 minutes |
+| `easytron.remove_device` | `device_id` | Deletes a device from the base station without unpairing it |
+
+## Examples
+
+Turn a room off while its window is open:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.office_window
+    to: ["on", "off"]
+    for: "00:02:00"
+actions:
+  - action: "climate.turn_{{ 'off' if trigger.to_state.state == 'on' else 'on' }}"
+    target:
+      entity_id: climate.office
+```
+
+Report a weak battery:
+
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.easytron_lowest_battery
+    below: 15
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Heating
+      message: "Replace the battery of {{ trigger.to_state.attributes.worst_device }}"
+```
+
+## How data is updated
+
+The integration polls the base station every two minutes, schedules and the
+Z-Wave network every five minutes. After a change it reads the rooms again after
+two seconds.
+
+Thermostats are battery powered. They fetch a new target when they wake up,
+about every five minutes. Until then they are listed in the attribute
+`waiting_for_thermostats`.
+
+## Known limitations
+
+- All thermostats of a room share one target.
+- Standby is a single scene for all rooms. To turn one room on, the integration
+  ends the scene and puts the other rooms back into standby. On a real base
+  station this has only been tested with one room so far.
+- Changing the schedule has only been tested against a simulated base station.
+  The integration reads the schedule back and reports an error if it differs.
+  The week is assumed to start on Monday.
+- Whether a room is being heated is only shown if the base station reports it.
+  The tested system did not do so yet.
+- Discovery recognizes the network adapter of one known base station. Others may
+  have to be added by hand.
+
+## Troubleshooting
+
+- **Cannot connect:** Open the address of the base station in a browser. After a
+  restart it needs a few minutes until all devices are there.
+- **A thermostat does not follow:** Look at *Last contact*. Without contact for
+  hours, replace the battery or bring the device closer to the base station or a
+  repeater.
+- **Reporting a problem:** Download the diagnostics on the integration page and
+  attach them to an [issue](https://github.com/HndrkDrs/easytron-homeassistant/issues).
+  Login, addresses and serial numbers are removed. Names of rooms and devices
+  are still included.
+
+> [!WARNING]
+> The base station also offers its Z-Wave controller on port 8083 **without a
+> password**. Never make it reachable from the internet.
+
+## Removal
+
+1. Delete the entry under **Settings → Devices & services → EASYTRON**.
+2. Remove the repository in HACS and restart Home Assistant.
+3. If you use it, delete the update automation and the feed.
+
+Nothing is changed on the base station.
+
+## Development
+
+```
+pip install -r requirements_test.txt
+ruff check . && ruff format --check . && pytest --cov
+```
+
+To publish a release, raise `version` in `custom_components/easytron/manifest.json`
+on `main`. GitHub creates the release as soon as all checks pass. What is known
+about the interface is in [docs/api-erkenntnisse.md](docs/api-erkenntnisse.md)
+(German) and [BUILD_NOTES.md](BUILD_NOTES.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

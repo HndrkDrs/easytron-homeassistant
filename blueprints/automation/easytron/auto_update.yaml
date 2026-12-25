@@ -1,0 +1,106 @@
+blueprint:
+  name: Install new releases of a HACS repository automatically
+  description: >-
+    HACS looks for new versions of custom repositories only every two days.
+    This automation watches the release feed on GitHub every ten minutes,
+    installs a newer version through HACS and then restarts Home Assistant.
+
+
+    Only use this for repositories you trust: their code runs unattended in
+    your Home Assistant. Pre-releases and older versions are ignored.
+  domain: automation
+  author: HndrkDrs
+  source_url: https://github.com/HndrkDrs/easytron-homeassistant/blob/main/blueprints/automation/easytron/auto_update.yaml
+  homeassistant:
+    min_version: 2026.10.0
+  input:
+    feed:
+      name: Release feed
+      description: >-
+        Event entity of the Feedreader integration for
+        https://github.com/HndrkDrs/easytron-homeassistant/releases.atom
+      selector:
+        entity:
+          filter:
+            - integration: feedreader
+              domain: event
+    update:
+      name: HACS update entity
+      description: The update entity HACS created for the same repository.
+      selector:
+        entity:
+          filter:
+            - integration: hacs
+              domain: update
+    restart:
+      name: Restart Home Assistant
+      description: >-
+        New code is only used after a restart. If switched off, you get a
+        notification instead.
+      default: true
+      selector:
+        boolean:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input feed
+    id: release
+  - trigger: time_pattern
+    minutes: "/10"
+    id: poll
+
+actions:
+  - variables:
+      feed: !input feed
+      update: !input update
+      restart: !input restart
+  - if:
+      - condition: trigger
+        id: poll
+    then:
+      - action: homeassistant.update_entity
+        data:
+          entity_id: "{{ feed }}"
+        continue_on_error: true
+  - variables:
+      installed: "{{ state_attr(update, 'installed_version') or '' }}"
+      released: "{{ (state_attr(feed, 'link') or '').split('/') | last }}"
+  - condition: template
+    value_template: >-
+      {% set pattern = '^v?[0-9]+[.][0-9]+[.][0-9]+$' %}
+      {{ released is match(pattern) and installed is match(pattern)
+         and version(released | regex_replace('^v'))
+             > version(installed | regex_replace('^v')) }}
+  - action: update.install
+    target:
+      entity_id: "{{ update }}"
+    data:
+      version: "{{ released }}"
+  # Without this check a failed installation could restart again and again.
+  - wait_template: "{{ state_attr(update, 'installed_version') == released }}"
+    timeout: "00:01:00"
+  - if:
+      - condition: template
+        value_template: "{{ not wait.completed }}"
+    then:
+      - action: persistent_notification.create
+        data:
+          notification_id: "auto_update_{{ update }}"
+          title: Update failed
+          message: "{{ state_attr(update, 'friendly_name') }}: {{ released }} was not installed."
+      - stop: The new version was not installed
+        error: true
+  - if:
+      - condition: template
+        value_template: "{{ restart }}"
+    then:
+      - action: homeassistant.restart
+    else:
+      - action: persistent_notification.create
+        data:
+          notification_id: "auto_update_{{ update }}"
+          title: Restart required
+          message: "{{ state_attr(update, 'friendly_name') }}: {{ released }} is installed and used after a restart."

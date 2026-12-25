@@ -1,48 +1,60 @@
 """Diagnostics support for EASYTRON."""
+
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_PASSWORD, CONF_USERNAME, DOMAIN
-from .coordinator import EasytronCoordinator
+from .api import EasytronApiError, EasytronAuthError
+from .coordinator import EasytronConfigEntry
 
-TO_REDACT_ENTRY = {CONF_USERNAME, CONF_PASSWORD}
-TO_REDACT_TOP = {"remoteAddress", "mac", "servicecode", "sysinfo_macaddress"}
+TO_REDACT = {
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    "mac",
+    "remoteAddress",
+    "servicecode",
+    "sysinfo_macaddress",
+    "sysinfo_serial_number",
+    "title",
+    "unique_id",
+    "uniqueid",
+    "zway_homeid",
+}
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: EasytronConfigEntry
 ) -> dict[str, Any]:
-    bucket = hass.data[DOMAIN][entry.entry_id]
-    coord: EasytronCoordinator = bucket["coordinator"]
-    client = bucket["client"]
+    """Return the raw answers of the base station without personal data."""
+    coordinator = entry.runtime_data
+    client = coordinator.client
 
-    async def _safe(coro):
+    async def read(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
         try:
-            return await coro
-        except Exception as err:  # noqa: BLE001
-            return {"_error": str(err)}
-
-    dbmodules = await _safe(client.dbmodules())
-    allmodules = await _safe(client.allmodules())
-    version = await _safe(client.version())
-    daylist = await _safe(client.daylist())
-    systemstate = await _safe(client.systemstate())
+            return async_redact_data(await call, TO_REDACT)
+        except (EasytronApiError, EasytronAuthError) as err:
+            return {"error": type(err).__name__}
 
     return {
-        "entry": async_redact_data(entry.as_dict(), TO_REDACT_ENTRY),
-        "dbmodules": async_redact_data(dbmodules, TO_REDACT_TOP),
-        "allmodules": async_redact_data(allmodules, TO_REDACT_TOP),
-        "version": async_redact_data(version, TO_REDACT_TOP),
-        "daylist": daylist,
-        "systemstate": systemstate,
-        "coordinator": {
-            "device_count": len(coord.data.devices) if coord.data else 0,
-            "room_count": len(coord.data.rooms) if coord.data else 0,
-            "mesh_nodes": len(coord.data.mesh) if coord.data else 0,
+        "entry": async_redact_data(entry.as_dict(), TO_REDACT),
+        "dbmodules": await read(client.dbmodules()),
+        "allmodules": await read(client.allmodules()),
+        "room_list": await read(client.room_list()),
+        "scene_status": await read(client.scene_status()),
+        "version": await read(client.version()),
+        "systemstate": await read(client.systemstate()),
+        "schedules": {
+            room.id: room.schedule for room in coordinator.data.rooms.values()
+        },
+        "counts": {
+            "devices": len(coordinator.data.devices),
+            "rooms": len(coordinator.data.rooms),
+            "mesh_nodes": len(coordinator.data.mesh),
         },
     }

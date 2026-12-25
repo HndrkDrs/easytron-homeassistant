@@ -1,13 +1,17 @@
 {
   "domain": "easytron",
   "name": "EASYTRON (Stiebel Eltron heatapp)",
-  "version": "0.1.0",
-  "documentation": "https://github.com/siperdudeuk/easytron-homeassistant",
-  "issue_tracker": "https://github.com/siperdudeuk/easytron-homeassistant/issues",
-  "codeowners": ["@siperdudeuk"],
+  "codeowners": ["@HndrkDrs"],
   "config_flow": true,
-  "dependencies": [],
-  "requirements": ["pycryptodome>=3.18.0"],
+  "dhcp": [
+    {
+      "macaddress": "7CDD90*"
+    }
+  ],
+  "documentation": "https://github.com/HndrkDrs/easytron-homeassistant",
+  "integration_type": "hub",
   "iot_class": "local_polling",
-  "integration_type": "hub"
+  "issue_tracker": "https://github.com/HndrkDrs/easytron-homeassistant/issues",
+  "requirements": [],
+  "version": "0.3.0"
 }

@@ -1,44 +1,42 @@
-"""Async aiohttp client for the EASYTRON heatapp Zentrale.
+"""Async client for the local HTTP API of the EASYTRON heatapp base station.
 
-Port of /tmp/easytron_client.py that can be used inside Home Assistant
-without blocking the event loop.
+Login: the base station sends a challenge token, the client answers with
+md5(password + challenge) and receives a session token, encrypted with
+AES-256-CBC using SHA256(password) as key and a fixed IV.
 
-Auth flow:
-  1. POST /api/user/token/challenge  -> challenge devicetoken
-  2. md5(password + challenge) as raw strings
-  3. POST /api/user/token/response -> encrypted session devicetoken
-  4. AES-256-CBC decrypt with key=SHA256(password), IV=hardcoded base64
-  5. Every signed request: sorted k=v|...| + devicetoken, md5 -> request_signature
+Every other request carries request_signature: md5 over the sorted parameters
+as "k=v|k=v|" followed by the session token.
 
-See the constants AES_IV, PRODUCT, UDID for values extracted from the
-device's assets.min.js.
+AES_IV, PRODUCT and UDID are the values used by the station's own web page.
 """
+
 from __future__ import annotations
 
 import asyncio
 import base64
 import hashlib
+import json
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.padding import PKCS7
 
 _LOGGER = logging.getLogger(__name__)
 
-# Hardcoded in the device's assets.min.js
 AES_IV = base64.b64decode("D3GC5NQEFH13is04KD2tOg==")
 PRODUCT = "stiebel-eltron"
 UDID = "web"
 
 
 class EasytronAuthError(Exception):
-    """Raised when login fails."""
+    """The base station rejected the login or the session."""
 
 
 class EasytronApiError(Exception):
-    """Raised on other API failures."""
+    """The base station cannot be reached or gave no usable answer."""
 
 
 class EasytronClient:
@@ -66,11 +64,8 @@ class EasytronClient:
 
     @property
     def host(self) -> str:
+        """Address without scheme and port."""
         return self._host
-
-    @property
-    def base_url(self) -> str:
-        return self._base
 
     # ------------------------------------------------------------------
     # Low level HTTP
@@ -108,9 +103,8 @@ class EasytronClient:
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=timeout),
             ) as resp:
-                text = await resp.text()
-                return text
-        except asyncio.TimeoutError as err:
+                return await resp.text(errors="replace")
+        except TimeoutError as err:
             raise EasytronApiError(f"Timeout posting {path}") from err
         except aiohttp.ClientError as err:
             raise EasytronApiError(f"HTTP error posting {path}: {err}") from err
@@ -121,13 +115,14 @@ class EasytronClient:
         data: dict[str, Any],
         timeout: int = 30,
     ) -> dict[str, Any]:
-        import json
-
         text = await self._post(path, data, timeout=timeout)
         try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            return {"_raw": text}
+            result = json.loads(text)
+        except json.JSONDecodeError as err:
+            raise EasytronApiError(f"No JSON answer from {path}") from err
+        if not isinstance(result, dict):
+            raise EasytronApiError(f"Unexpected answer from {path}")
+        return result
 
     # ------------------------------------------------------------------
     # Auth
@@ -139,12 +134,10 @@ class EasytronClient:
             {"udid": UDID, "product": PRODUCT},
         )
         if not ch.get("success") or "devicetoken" not in ch:
-            raise EasytronAuthError(f"challenge failed: {ch}")
+            raise EasytronApiError(f"No login challenge: {ch.get('message')}")
         challenge_token = ch["devicetoken"]
 
-        hashed = hashlib.md5(
-            (self._password + challenge_token).encode()
-        ).hexdigest()
+        hashed = hashlib.md5((self._password + challenge_token).encode()).hexdigest()
         lg = await self._post_json(
             "/api/user/token/response",
             {
@@ -157,26 +150,31 @@ class EasytronClient:
             },
         )
         if not lg.get("success") or "devicetoken_encrypted" not in lg:
-            raise EasytronAuthError(f"login failed: {lg}")
+            raise EasytronAuthError(lg.get("message") or "login rejected")
 
-        enc = base64.b64decode(lg["devicetoken_encrypted"])
-        key = hashlib.sha256(self._password.encode()).digest()
-        # AES work is CPU-light and synchronous but fast; fine in loop.
-        cipher = AES.new(key, AES.MODE_CBC, AES_IV)
-        self._devicetoken = unpad(cipher.decrypt(enc), AES.block_size).decode()
+        try:
+            self._devicetoken = self._decrypt(lg["devicetoken_encrypted"])
+        except ValueError as err:
+            raise EasytronAuthError("session token cannot be decrypted") from err
         self._userid = lg["userid"]
         self._reqcount = 0
         _LOGGER.debug("EASYTRON login success userid=%s", self._userid)
 
-    async def async_test_connection(self) -> dict[str, Any]:
-        """Validate credentials + host. Returns the ping response."""
-        await self.login()
-        ping = await self._post_json(
-            "/api/ping", {"udid": UDID, "product": PRODUCT}
-        )
-        if not ping.get("success"):
-            raise EasytronApiError(f"ping failed: {ping}")
-        return ping
+    def _decrypt(self, token: str) -> str:
+        key = hashlib.sha256(self._password.encode()).digest()
+        decryptor = Cipher(algorithms.AES(key), modes.CBC(AES_IV)).decryptor()
+        unpadder = PKCS7(algorithms.AES.block_size).unpadder()
+        padded = decryptor.update(base64.b64decode(token)) + decryptor.finalize()
+        return (unpadder.update(padded) + unpadder.finalize()).decode()
+
+    async def identify(self) -> str:
+        """Return a stable ID of the base station. Works without login."""
+        version = await self.version()
+        if serial := version.get("sysinfo_serial_number"):
+            return str(serial)
+        if unique_id := (await self.ping()).get("uniqueid"):
+            return str(unique_id)
+        raise EasytronApiError("This is not a heatapp base station")
 
     # ------------------------------------------------------------------
     # Signing
@@ -212,6 +210,7 @@ class EasytronClient:
         async with self._lock:
             if not self._devicetoken:
                 await self.login()
+            token = self._devicetoken
             self._reqcount += 1
             params: dict[str, Any] = dict(extra or {})
             params["product"] = PRODUCT
@@ -224,9 +223,12 @@ class EasytronClient:
             )
             data = await self._post_json(path, params, timeout=timeout)
 
-        if data.get("loginRejected") and _retry:
-            _LOGGER.debug("Session rejected, re-logging in")
-            self._devicetoken = None
+        if data.get("loginRejected"):
+            if not _retry:
+                raise EasytronAuthError(f"No permission for {path}")
+            _LOGGER.debug("Session rejected, logging in again")
+            if self._devicetoken == token:
+                self._devicetoken = None
             return await self.call(path, extra, timeout=timeout, _retry=False)
         return data
 
@@ -234,14 +236,10 @@ class EasytronClient:
     # Convenience wrappers for documented endpoints
     # ------------------------------------------------------------------
     async def ping(self) -> dict[str, Any]:
-        return await self._post_json(
-            "/api/ping", {"udid": UDID, "product": PRODUCT}
-        )
+        return await self._post_json("/api/ping", {"udid": UDID, "product": PRODUCT})
 
     async def version(self) -> dict[str, Any]:
-        return await self._post_json(
-            "/api/version", {"udid": UDID, "product": PRODUCT}
-        )
+        return await self._post_json("/api/version", {"udid": UDID, "product": PRODUCT})
 
     async def dbmodules(self) -> dict[str, Any]:
         return await self.call("/shared-gw/api/gateway/dbmodules")
@@ -257,9 +255,6 @@ class EasytronClient:
 
     async def systeminformation_get(self) -> dict[str, Any]:
         return await self.call("/admin/systeminformation/get")
-
-    async def daylist(self) -> dict[str, Any]:
-        return await self.call("/api/monitor/daylist")
 
     async def start_inclusion(self) -> dict[str, Any]:
         return await self.call(
@@ -279,54 +274,38 @@ class EasytronClient:
             {"status": 0, "remove_device": "false"},
         )
 
-    async def poll_learnmode(self) -> dict[str, Any]:
-        return await self.call("/shared-gw/api/room/polllearnmode")
-
-    async def update_device(
-        self,
-        device_id: str,
-        name: str,
-        room_name: str,
-        room_id: str | int,
-        instances: list[int] | None = None,
-    ) -> dict[str, Any]:
-        """Rename/assign a device. roomid is required for persistence."""
-        body: dict[str, Any] = {
-            "id": device_id,
-            "name": name,
-            "room": room_name,
-            "roomid": room_id,
-        }
-        if instances is not None:
-            body["instances"] = instances
-        # Floor instance assignments can take ~60s to commit.
-        return await self.call(
-            "/shared-gw/api/gateway/updatedevice",
-            body,
-            timeout=120,
-        )
-
     async def remove_device(self, device_id: str) -> dict[str, Any]:
         """SAFE remove (DB only, no radio action)."""
-        return await self.call(
-            "/shared-gw/api/gateway/removedevice", {"id": device_id}
-        )
+        return await self.call("/shared-gw/api/gateway/removedevice", {"id": device_id})
 
     async def room_list(self) -> dict[str, Any]:
         return await self.call("/api/room/list")
 
     async def set_temperature(
-        self, room_id: int, temperature: float
+        self, room_id: int, temperature: float, change_mode: int = 0
     ) -> dict[str, Any]:
-        return await self.call(
-            "/api/room/settemperature",
-            {"roomid": room_id, "temperature": temperature},
-        )
+        """Set the current target (0), night (1) or day (2) temperature."""
+        params: dict[str, Any] = {"roomid": room_id, "temperature": temperature}
+        if change_mode:
+            params["change_mode"] = change_mode
+        return await self.call("/api/room/settemperature", params)
+
+    async def scene_status(self) -> dict[str, Any]:
+        return await self.call("/api/scene/status")
+
+    async def set_standby(self, room_ids: list[int]) -> dict[str, Any]:
+        """Start standby for these rooms, or end it for all if there are none."""
+        params: dict[str, Any] = {"scene": "Standby", "active": "False", "duration": 0}
+        if room_ids:
+            params.update(
+                active="True",
+                duration=1,
+                rooms=f"[{','.join(str(rid) for rid in room_ids)}]",
+            )
+        return await self.call("/api/scene/set", params)
 
     async def get_switchingtimes(self, room_id: int) -> dict[str, Any]:
-        return await self.call(
-            "/api/room/switchingtimes/get", {"roomid": room_id}
-        )
+        return await self.call("/api/room/switchingtimes/get", {"roomid": room_id})
 
     async def set_switchingtimes(
         self, room_id: int, switchingtimes: str
@@ -350,33 +329,15 @@ class EasytronClient:
 
         Only use for reads — writes desync the heatapp daemon.
         """
-        import urllib.parse as _u
-
-        url = f"http://{self._host}:8083/ZWaveAPI/Run/{_u.quote(expr, safe='.()[]=')}"
+        url = f"http://{self._host}:8083/ZWaveAPI/Run/{quote(expr, safe='.()[]=')}"
         try:
             async with self._session.get(
                 url, timeout=aiohttp.ClientTimeout(total=timeout)
             ) as resp:
-                text = await resp.text()
-                import json
-
-                try:
-                    return json.loads(text)
-                except json.JSONDecodeError:
-                    return text
-        except (asyncio.TimeoutError, aiohttp.ClientError) as err:
+                return json.loads(await resp.text())
+        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
             _LOGGER.debug("zway_get failed: %s", err)
             return None
-
-    async def zway_node_ids(self) -> list[int]:
-        """Return the list of known Z-Way node ids."""
-        res = await self.zway_get("Object.keys(zway.devices)")
-        if isinstance(res, list):
-            try:
-                return [int(x) for x in res]
-            except (TypeError, ValueError):
-                return []
-        return []
 
     async def zway_neighbours(self, node_id: int) -> list[int]:
         """Return the neighbours list for a node id (may be empty).

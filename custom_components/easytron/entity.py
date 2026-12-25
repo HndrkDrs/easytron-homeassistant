@@ -1,119 +1,160 @@
-"""Common entity base for EASYTRON."""
+"""Common entity base classes for EASYTRON."""
+
 from __future__ import annotations
 
-import re
+from collections.abc import Callable, Iterable
+from typing import Any
 
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import slugify
 
-from .const import DOMAIN, MANUFACTURER, MODEL
-from .coordinator import DeviceState, EasytronCoordinator
+from .const import DOMAIN, MANUFACTURER, MODEL, STALE_UPDATES
+from .coordinator import (
+    DeviceState,
+    EasytronConfigEntry,
+    EasytronCoordinator,
+    RoomState,
+)
 
 
-def slugify(value: str) -> str:
-    value = (value or "").strip().lower()
-    value = re.sub(r"[^a-z0-9]+", "_", value)
-    return value.strip("_") or "unknown"
+@callback
+def async_add_devices_and_rooms(
+    entry: EasytronConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+    *,
+    for_device: Callable[[DeviceState], Iterable[Entity]] = lambda _: (),
+    for_room: Callable[[RoomState], Iterable[Entity]] = lambda _: (),
+) -> None:
+    """Add entities for all devices and rooms, also for those that appear later."""
+    coordinator = entry.runtime_data
+    known: set[str] = set()
+
+    @callback
+    def add_new() -> None:
+        # Forget what was removed, so it is added again if it comes back.
+        known.difference_update(
+            [k for k in known if coordinator.missed_updates.get(k, 0) >= STALE_UPDATES]
+        )
+        entities: list[Entity] = []
+        for device in coordinator.data.devices.values():
+            if (key := coordinator.device_identifier(device.id)) not in known:
+                known.add(key)
+                entities.extend(for_device(device))
+        for room in coordinator.data.rooms.values():
+            if (key := coordinator.room_identifier(room.id)) not in known:
+                known.add(key)
+                entities.extend(for_room(room))
+        if entities:
+            async_add_entities(entities)
+
+    add_new()
+    entry.async_on_unload(coordinator.async_add_listener(add_new))
 
 
-class EasytronBaseEntity(CoordinatorEntity[EasytronCoordinator]):
+def hub_device_details(coordinator: EasytronCoordinator) -> dict[str, Any]:
+    """Describe the base station for the device registry."""
+    system = coordinator.data.system
+    return {
+        "identifiers": {(DOMAIN, coordinator.hub_id)},
+        "manufacturer": MANUFACTURER,
+        "model": MODEL,
+        "name": system.name or "EASYTRON",
+        "serial_number": coordinator.hub_id,
+        "sw_version": system.firmware,
+        "configuration_url": f"http://{coordinator.client.host}",
+    }
+
+
+class EasytronEntity(CoordinatorEntity[EasytronCoordinator]):
     """Base for all EASYTRON entities."""
 
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator: EasytronCoordinator) -> None:
-        super().__init__(coordinator)
-        self._host = coordinator.client.host
 
-    @property
-    def _system_device_info(self) -> DeviceInfo:
-        sys = self.coordinator.data.system if self.coordinator.data else None
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"system_{self._host}")},
+class EasytronSystemEntity(EasytronEntity):
+    """Base for entities of the base station."""
+
+    def __init__(self, coordinator: EasytronCoordinator, key: str) -> None:
+        """Initialize the entity."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.hub_id}_{key}"
+        self._attr_device_info = DeviceInfo(**hub_device_details(coordinator))
+
+
+class EasytronDeviceEntity(EasytronEntity):
+    """Base for entities of a Z-Wave device."""
+
+    def __init__(
+        self, coordinator: EasytronCoordinator, device: DeviceState, key: str
+    ) -> None:
+        """Initialize the entity."""
+        super().__init__(coordinator)
+        self._device_id = device.id
+        self._last_known = device
+        self._attr_unique_id = f"{coordinator.device_identifier(device.id)}_{key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, coordinator.device_identifier(device.id))},
             manufacturer=MANUFACTURER,
-            model=MODEL,
-            name=sys.name if sys and sys.name else f"EASYTRON {self._host}",
-            sw_version=sys.server_version if sys else None,
-            configuration_url=f"http://{self._host}",
+            model=device.type.removesuffix("_bare").capitalize(),
+            name=device.name,
+            suggested_area=device.room or None,
+            via_device_id=coordinator.hub_device_id,
         )
 
+    @property
+    def device(self) -> DeviceState:
+        """Current state of the device, or the last one if it is gone."""
+        self._last_known = self.coordinator.data.devices.get(
+            self._device_id, self._last_known
+        )
+        return self._last_known
 
-class EasytronDeviceEntity(EasytronBaseEntity):
-    """Base for per-Z-Wave-device entities."""
+    @property
+    def available(self) -> bool:
+        """Return whether the base station still knows the device."""
+        return super().available and self._device_id in self.coordinator.data.devices
+
+
+class EasytronRoomEntity(EasytronEntity):
+    """Base for entities of a heating room."""
 
     def __init__(
         self,
         coordinator: EasytronCoordinator,
-        device_id: str,
+        room: RoomState,
+        domain: str,
+        key: str | None = None,
     ) -> None:
+        """Initialize the entity."""
         super().__init__(coordinator)
-        self._device_id = device_id
-
-    @property
-    def device(self) -> DeviceState | None:
-        data = self.coordinator.data
-        if not data:
-            return None
-        return data.devices.get(self._device_id)
-
-    @property
-    def available(self) -> bool:
-        return super().available and self.device is not None
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        d = self.device
-        name = d.name if d else self._device_id
-        node = d.node_id if d else None
-        model = d.type if d else None
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{self._host}_{self._device_id}")},
-            manufacturer=MANUFACTURER,
-            model=model or "Z-Wave device",
-            name=name,
-            via_device=(DOMAIN, f"system_{self._host}"),
-            sw_version=str(node) if node else None,
-        )
-
-
-class EasytronSystemEntity(EasytronBaseEntity):
-    """Base for system-level (hub) entities."""
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        return self._system_device_info
-
-
-class EasytronRoomEntity(EasytronBaseEntity):
-    """Base for per-room entities (climate, number)."""
-
-    def __init__(
-        self,
-        coordinator: EasytronCoordinator,
-        room_id: int,
-    ) -> None:
-        super().__init__(coordinator)
-        self._room_id = room_id
-
-    @property
-    def room(self):
-        data = self.coordinator.data
-        if not data:
-            return None
-        return data.rooms.get(self._room_id)
-
-    @property
-    def available(self) -> bool:
-        return super().available and self.room is not None
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        r = self.room
-        name = r.name if r else f"Room {self._room_id}"
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{self._host}_room_{self._room_id}")},
+        self._room_id = room.id
+        self._last_known = room
+        identifier = coordinator.room_identifier(room.id)
+        self._attr_unique_id = f"{identifier}_{key}" if key else identifier
+        # The default would contain the room twice, as area and as device name.
+        self.entity_id = f"{domain}.{slugify(f'{room.name} {key or ""}')}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, identifier)},
             manufacturer=MANUFACTURER,
             model="Room",
-            name=f"Room: {name}",
-            via_device=(DOMAIN, f"system_{self._host}"),
+            name=room.name,
+            suggested_area=room.name,
+            via_device_id=coordinator.hub_device_id,
         )
+
+    @property
+    def room(self) -> RoomState:
+        """Current state of the room, or the last one if it is gone."""
+        self._last_known = self.coordinator.data.rooms.get(
+            self._room_id, self._last_known
+        )
+        return self._last_known
+
+    @property
+    def available(self) -> bool:
+        """Return whether the base station still knows the room."""
+        return super().available and self._room_id in self.coordinator.data.rooms

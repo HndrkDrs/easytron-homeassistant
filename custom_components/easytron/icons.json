@@ -1,0 +1,46 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "all_rooms_standby": { "default": "mdi:home-off-outline" },
+      "interview_complete": { "default": "mdi:link-variant" },
+      "maintenance": { "default": "mdi:wrench-outline" },
+      "standby": { "default": "mdi:power-standby" }
+    },
+    "button": {
+      "reorganize": { "default": "mdi:graph-outline" },
+      "start_exclusion": { "default": "mdi:link-variant-off" },
+      "start_inclusion": { "default": "mdi:link-variant-plus" },
+      "stop_learnmode": { "default": "mdi:stop" }
+    },
+    "number": {
+      "day_temperature": { "default": "mdi:weather-sunny" },
+      "night_temperature": { "default": "mdi:weather-night" }
+    },
+    "sensor": {
+      "client_address": { "default": "mdi:ip-network-outline" },
+      "controller_state": { "default": "mdi:state-machine" },
+      "direct_nodes": { "default": "mdi:access-point-network" },
+      "failed_devices": { "default": "mdi:alert-circle-outline" },
+      "firmware": { "default": "mdi:chip" },
+      "home_id": { "default": "mdi:identifier" },
+      "mesh_built": { "default": "mdi:graph-outline" },
+      "mesh_size": { "default": "mdi:graph-outline" },
+      "node_id": { "default": "mdi:identifier" },
+      "offline_devices": { "default": "mdi:lan-disconnect" },
+      "routed_nodes": { "default": "mdi:routes" },
+      "system_errors": { "default": "mdi:alert-outline" },
+      "total_devices": { "default": "mdi:devices" }
+    },
+    "time": {
+      "day_start": { "default": "mdi:weather-sunset-up" },
+      "night_start": { "default": "mdi:weather-sunset-down" }
+    }
+  },
+  "services": {
+    "network_heal": { "service": "mdi:graph-outline" },
+    "remove_device": { "service": "mdi:delete-outline" },
+    "set_room_target_temperature": { "service": "mdi:thermometer" },
+    "start_exclusion": { "service": "mdi:link-variant-off" },
+    "start_inclusion": { "service": "mdi:link-variant-plus" }
+  }
+}

@@ -1,463 +1,382 @@
 """Sensor platform for EASYTRON."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
+    DOMAIN as SENSOR_DOMAIN,
     SensorDeviceClass,
     SensorEntity,
+    SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTemperature
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, OFFLINE_THRESHOLD_SECONDS
-from .coordinator import EasytronCoordinator
-from .entity import EasytronDeviceEntity, EasytronSystemEntity
+from .const import BATTERY_TYPES, TYPE_REPEATER
+from .coordinator import DeviceState, EasytronConfigEntry, EasytronData, RoomState
+from .entity import (
+    EasytronDeviceEntity,
+    EasytronRoomEntity,
+    EasytronSystemEntity,
+    async_add_devices_and_rooms,
+)
+
+# The coordinator reads all data at once.
+PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeviceSensorDescription(SensorEntityDescription):
+    """Describes a sensor of a Z-Wave device."""
+
+    value_fn: Callable[[DeviceState], StateType | datetime]
+    attributes_fn: Callable[[DeviceState], dict[str, Any]] | None = None
+    exists_fn: Callable[[DeviceState], bool] = lambda _: True
+
+
+@dataclass(frozen=True, kw_only=True)
+class RoomSensorDescription(SensorEntityDescription):
+    """Describes a sensor of a room."""
+
+    value_fn: Callable[[RoomState], StateType]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SystemSensorDescription(SensorEntityDescription):
+    """Describes a sensor of the base station."""
+
+    value_fn: Callable[[EasytronData], StateType | datetime]
+    attributes_fn: Callable[[EasytronData], dict[str, Any]] | None = None
+
+
+def _radio_frame_age(device: DeviceState) -> int | None:
+    if device.last_radio_frame is None:
+        return None
+    return max(0, int(dt_util.utcnow().timestamp() - device.last_radio_frame))
+
+
+def _batteries(data: EasytronData) -> list[tuple[int, str]]:
+    return [
+        (device.battery, device.name)
+        for device in data.devices.values()
+        if device.battery is not None and device.type in BATTERY_TYPES
+    ]
+
+
+def _average_battery(data: EasytronData) -> float | None:
+    levels = [level for level, _ in _batteries(data)]
+    return round(sum(levels) / len(levels), 1) if levels else None
+
+
+def _names(data: EasytronData, nodes: set[int]) -> list[str]:
+    return [d.name for d in data.devices.values() if d.node_id in nodes]
+
+
+def _direct_nodes(data: EasytronData) -> set[int]:
+    return {node for node, neighbours in data.mesh.items() if 1 in neighbours}
+
+
+def _routed_nodes(data: EasytronData) -> set[int]:
+    return {
+        node
+        for node, neighbours in data.mesh.items()
+        if neighbours and 1 not in neighbours
+    }
+
+
+DEVICE_SENSORS = (
+    DeviceSensorDescription(
+        key="temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda device: device.current_temperature,
+        exists_fn=lambda device: device.type != TYPE_REPEATER,
+    ),
+    DeviceSensorDescription(
+        key="battery",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: device.battery,
+        exists_fn=lambda device: device.type in BATTERY_TYPES,
+    ),
+    DeviceSensorDescription(
+        key="last_seen",
+        translation_key="last_seen",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: device.last_response,
+    ),
+    DeviceSensorDescription(
+        key="nodeid",
+        translation_key="node_id",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda device: device.node_id,
+    ),
+    DeviceSensorDescription(
+        key="signal_age",
+        translation_key="signal_age",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=_radio_frame_age,
+        attributes_fn=lambda device: {
+            "neighbours": device.neighbours,
+            "neighbour_count": len(device.neighbours),
+        },
+    ),
+)
+
+# Read-only: neither the web interface nor the app can change these.
+ROOM_SENSORS = (
+    RoomSensorDescription(
+        key="min_temperature",
+        translation_key="min_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda room: room.min_temperature,
+    ),
+    RoomSensorDescription(
+        key="max_temperature",
+        translation_key="max_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda room: room.max_temperature,
+    ),
+)
+
+SYSTEM_SENSORS = (
+    SystemSensorDescription(
+        key="offline_devices",
+        translation_key="offline_devices",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: sum(not d.is_online for d in data.devices.values()),
+        attributes_fn=lambda data: {
+            "devices": [d.name for d in data.devices.values() if not d.is_online]
+        },
+    ),
+    SystemSensorDescription(
+        key="system_errors",
+        translation_key="system_errors",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: len(data.system.errors),
+        attributes_fn=lambda data: {"errors": data.system.errors},
+    ),
+    SystemSensorDescription(
+        key="min_battery",
+        translation_key="min_battery",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: min(_batteries(data), default=(None,))[0],
+        attributes_fn=lambda data: {
+            "worst_device": min(_batteries(data), default=(None, None))[1]
+        },
+    ),
+    SystemSensorDescription(
+        key="average_battery",
+        translation_key="average_battery",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=_average_battery,
+    ),
+    SystemSensorDescription(
+        key="total_devices",
+        translation_key="total_devices",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: len(data.devices),
+    ),
+    SystemSensorDescription(
+        key="failed_devices",
+        translation_key="failed_devices",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: sum(d.is_failed for d in data.devices.values()),
+    ),
+    SystemSensorDescription(
+        key="controller_state",
+        translation_key="controller_state",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.controller_state,
+    ),
+    SystemSensorDescription(
+        key="homeid",
+        translation_key="home_id",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.home_id,
+    ),
+    SystemSensorDescription(
+        key="firmware",
+        translation_key="firmware",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.firmware,
+    ),
+    SystemSensorDescription(
+        key="remote_ip",
+        translation_key="client_address",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.remote_address,
+    ),
+    SystemSensorDescription(
+        key="reorg_last_run",
+        translation_key="network_heal_last_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.system.reorganization_start_time,
+    ),
+    SystemSensorDescription(
+        key="mesh_size",
+        translation_key="mesh_size",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: len(data.mesh),
+    ),
+    SystemSensorDescription(
+        key="mesh_built",
+        translation_key="mesh_built",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: sum(bool(n) for n in data.mesh.values()),
+    ),
+    SystemSensorDescription(
+        key="direct_nodes",
+        translation_key="direct_nodes",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: len(_direct_nodes(data)),
+        attributes_fn=lambda data: {"devices": _names(data, _direct_nodes(data))},
+    ),
+    SystemSensorDescription(
+        key="routed_nodes",
+        translation_key="routed_nodes",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: len(_routed_nodes(data)),
+        attributes_fn=lambda data: {"devices": _names(data, _routed_nodes(data))},
+    ),
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: EasytronConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coord: EasytronCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    entities: list = []
-
-    # Per-device sensors
-    for did, dev in coord.data.devices.items():
-        entities.append(EasytronTemperatureSensor(coord, did))
-        entities.append(EasytronBatterySensor(coord, did))
-        entities.append(EasytronLastSeenSensor(coord, did))
-        entities.append(EasytronNodeIdSensor(coord, did))
-        entities.append(EasytronZwaveSignalSensor(coord, did))
-
-    # System sensors
-    entities.extend(
-        [
-            EasytronControllerStateSensor(coord),
-            EasytronHomeIdSensor(coord),
-            EasytronFirmwareSensor(coord),
-            EasytronTotalDevicesSensor(coord),
-            EasytronFailedDevicesSensor(coord),
-            EasytronOfflineDevicesSensor(coord),
-            EasytronAverageBatterySensor(coord),
-            EasytronMinBatterySensor(coord),
-            EasytronMeshSizeSensor(coord),
-            EasytronMeshBuiltSensor(coord),
-            EasytronDirectNodesSensor(coord),
-            EasytronRoutedNodesSensor(coord),
-            EasytronReorgRunningSensor(coord),
-            EasytronReorgLastRunSensor(coord),
-            EasytronRemoteIpSensor(coord),
-            EasytronSystemErrorsSensor(coord),
-        ]
+    """Set up the sensors."""
+    coordinator = entry.runtime_data
+    async_add_entities(
+        EasytronSystemSensor(coordinator, description) for description in SYSTEM_SENSORS
+    )
+    async_add_devices_and_rooms(
+        entry,
+        async_add_entities,
+        for_device=lambda device: [
+            EasytronDeviceSensor(coordinator, device, description)
+            for description in DEVICE_SENSORS
+            if description.exists_fn(device)
+        ],
+        for_room=lambda room: [
+            EasytronRoomSensor(coordinator, room, description)
+            for description in ROOM_SENSORS
+        ],
     )
 
-    async_add_entities(entities)
 
+class EasytronDeviceSensor(EasytronDeviceEntity, SensorEntity):
+    """A sensor of a Z-Wave device."""
 
-# ---------------------------------------------------------------------------
-# Per-device
-# ---------------------------------------------------------------------------
+    entity_description: DeviceSensorDescription
 
-
-class EasytronTemperatureSensor(EasytronDeviceEntity, SensorEntity):
-    _attr_device_class = SensorDeviceClass.TEMPERATURE
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_translation_key = "temperature"
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_temperature"
-        self._attr_name = "Temperature"
+    def __init__(self, coordinator, device, description) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, device, description.key)
+        self.entity_description = description
 
     @property
-    def native_value(self) -> float | None:
-        d = self.device
-        return d.current_temperature if d else None
-
-    @property
-    def available(self) -> bool:
-        d = self.device
-        return super().available and d is not None and d.current_temperature is not None
-
-
-class EasytronBatterySensor(EasytronDeviceEntity, SensorEntity):
-    _attr_device_class = SensorDeviceClass.BATTERY
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_battery"
-        self._attr_name = "Battery"
-
-    @property
-    def native_value(self) -> int | None:
-        d = self.device
-        return d.battery if d else None
-
-    @property
-    def available(self) -> bool:
-        d = self.device
-        return super().available and d is not None and d.battery is not None
-
-
-class EasytronLastSeenSensor(EasytronDeviceEntity, SensorEntity):
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_last_seen"
-        self._attr_name = "Last seen"
-
-    @property
-    def native_value(self) -> datetime | None:
-        d = self.device
-        if not d or d.last_response is None:
-            return None
-        try:
-            return datetime.fromtimestamp(d.last_response, tz=timezone.utc)
-        except (OSError, ValueError, OverflowError):
-            return None
-
-
-class EasytronNodeIdSensor(EasytronDeviceEntity, SensorEntity):
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_nodeid"
-        self._attr_name = "Z-Wave node ID"
-
-    @property
-    def native_value(self) -> int | None:
-        d = self.device
-        return d.node_id if d else None
-
-
-class EasytronZwaveSignalSensor(EasytronDeviceEntity, SensorEntity):
-    """Proxy 'signal' quality from freshness of Z-Way lastReceived timestamp."""
-
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = "s"
-
-    def __init__(self, coord, did: str) -> None:
-        super().__init__(coord, did)
-        self._attr_unique_id = f"easytron_{self._host}_{did}_signal_age"
-        self._attr_name = "Last radio frame age"
-
-    @property
-    def native_value(self) -> int | None:
-        d = self.device
-        if not d or d.node_id is None:
-            return None
-        lr = self.coordinator.data.zway_last_received.get(d.node_id)
-        if lr is None:
-            return None
-        return max(0, int(datetime.now(tz=timezone.utc).timestamp() - lr))
+    def native_value(self) -> StateType | datetime:
+        """Return the value."""
+        return self.entity_description.value_fn(self.device)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        d = self.device
-        if not d or d.node_id is None:
-            return None
-        neighbours = self.coordinator.data.mesh.get(d.node_id) or []
-        return {
-            "neighbours": neighbours,
-            "neighbour_count": len(neighbours),
-        }
+        """Return more details if there are any."""
+        attributes_fn = self.entity_description.attributes_fn
+        return attributes_fn(self.device) if attributes_fn else None
 
 
-# ---------------------------------------------------------------------------
-# System
-# ---------------------------------------------------------------------------
+class EasytronRoomSensor(EasytronRoomEntity, SensorEntity):
+    """A sensor of a room."""
 
+    entity_description: RoomSensorDescription
 
-class _SysBase(EasytronSystemEntity, SensorEntity):
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-
-class EasytronControllerStateSensor(_SysBase):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_controller_state"
-        self._attr_name = "Controller state"
+    def __init__(self, coordinator, room, description) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, room, SENSOR_DOMAIN, description.key)
+        self.entity_description = description
 
     @property
-    def native_value(self) -> Any:
-        return self.coordinator.data.system.controller_state
+    def native_value(self) -> StateType:
+        """Return the value."""
+        return self.entity_description.value_fn(self.room)
 
 
-class EasytronHomeIdSensor(_SysBase):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_homeid"
-        self._attr_name = "Z-Wave home ID"
+class EasytronSystemSensor(EasytronSystemEntity, SensorEntity):
+    """A sensor of the base station."""
 
-    @property
-    def native_value(self) -> Any:
-        return self.coordinator.data.system.home_id
+    entity_description: SystemSensorDescription
 
-
-class EasytronFirmwareSensor(_SysBase):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_firmware"
-        self._attr_name = "Firmware"
+    def __init__(self, coordinator, description) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
 
     @property
-    def native_value(self) -> Any:
-        return self.coordinator.data.system.firmware
-
-
-class EasytronTotalDevicesSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_total_devices"
-        self._attr_name = "Total devices"
+    def native_value(self) -> StateType | datetime:
+        """Return the value."""
+        return self.entity_description.value_fn(self.coordinator.data)
 
     @property
-    def native_value(self) -> int:
-        return len(self.coordinator.data.devices)
-
-
-class EasytronFailedDevicesSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_failed_devices"
-        self._attr_name = "Failed devices"
-
-    @property
-    def native_value(self) -> int:
-        return sum(1 for d in self.coordinator.data.devices.values() if d.is_failed)
-
-
-class EasytronOfflineDevicesSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_offline_devices"
-        self._attr_name = "Offline devices"
-
-    @property
-    def native_value(self) -> int:
-        now = datetime.now(tz=timezone.utc).timestamp()
-        count = 0
-        for d in self.coordinator.data.devices.values():
-            if d.is_failed:
-                count += 1
-                continue
-            if d.last_response and (now - d.last_response) > OFFLINE_THRESHOLD_SECONDS:
-                count += 1
-        return count
-
-
-class EasytronAverageBatterySensor(_SysBase):
-    _attr_device_class = SensorDeviceClass.BATTERY
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = PERCENTAGE
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_average_battery"
-        self._attr_name = "Average battery"
-
-    @property
-    def native_value(self) -> float | None:
-        vals = [
-            d.battery
-            for d in self.coordinator.data.devices.values()
-            if d.battery is not None and d.battery > 0
-        ]
-        if not vals:
-            return None
-        return round(sum(vals) / len(vals), 1)
-
-
-class EasytronMinBatterySensor(_SysBase):
-    _attr_device_class = SensorDeviceClass.BATTERY
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = PERCENTAGE
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_min_battery"
-        self._attr_name = "Minimum battery"
-
-    @property
-    def native_value(self) -> int | None:
-        vals = [
-            d.battery
-            for d in self.coordinator.data.devices.values()
-            if d.battery is not None and d.battery > 0
-        ]
-        return min(vals) if vals else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        worst = None
-        for d in self.coordinator.data.devices.values():
-            if d.battery is None or d.battery <= 0:
-                continue
-            if worst is None or d.battery < worst.battery:
-                worst = d
-        if not worst:
-            return {}
-        return {"worst_device": worst.name, "worst_device_id": worst.id}
-
-
-class EasytronMeshSizeSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_mesh_size"
-        self._attr_name = "Mesh size"
-
-    @property
-    def native_value(self) -> int:
-        return len(self.coordinator.data.mesh) or len(
-            [d for d in self.coordinator.data.devices.values() if d.node_id]
-        )
-
-
-class EasytronMeshBuiltSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_mesh_built"
-        self._attr_name = "Nodes with mesh neighbours"
-
-    @property
-    def native_value(self) -> int:
-        return sum(1 for n in self.coordinator.data.mesh.values() if n)
-
-
-class EasytronDirectNodesSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_direct_nodes"
-        self._attr_name = "Nodes direct to base"
-
-    @property
-    def native_value(self) -> int:
-        mesh = self.coordinator.data.mesh
-        return sum(1 for nid, neighbours in mesh.items() if 1 in neighbours)
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        mesh = self.coordinator.data.mesh
-        devices = self.coordinator.data.devices
-        direct = [nid for nid, neighbours in mesh.items() if 1 in neighbours]
-        names = []
-        for d in devices.values():
-            if d.node_id in direct:
-                names.append(d.name)
-        return {"direct_devices": names}
-
-
-class EasytronRoutedNodesSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_routed_nodes"
-        self._attr_name = "Nodes routed via mesh"
-
-    @property
-    def native_value(self) -> int:
-        mesh = self.coordinator.data.mesh
-        return sum(
-            1 for nid, neighbours in mesh.items()
-            if neighbours and 1 not in neighbours
-        )
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        mesh = self.coordinator.data.mesh
-        devices = self.coordinator.data.devices
-        routed = [
-            nid for nid, neighbours in mesh.items()
-            if neighbours and 1 not in neighbours
-        ]
-        names = []
-        for d in devices.values():
-            if d.node_id in routed:
-                names.append(f"{d.name} (via {mesh.get(d.node_id, [])})")
-        return {"routed_devices": names}
-
-
-class EasytronReorgRunningSensor(_SysBase):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_reorg_running"
-        self._attr_name = "Network heal running"
-
-    @property
-    def native_value(self) -> str:
-        return "on" if self.coordinator.data.system.reorganization_running else "off"
-
-
-class EasytronReorgLastRunSensor(_SysBase):
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_reorg_last_run"
-        self._attr_name = "Network heal last start"
-
-    @property
-    def native_value(self) -> datetime | None:
-        ts = self.coordinator.data.system.reorganization_start_time
-        if not ts:
-            return None
-        try:
-            return datetime.fromtimestamp(ts, tz=timezone.utc)
-        except (OSError, ValueError, OverflowError):
-            return None
-
-
-class EasytronRemoteIpSensor(_SysBase):
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_remote_ip"
-        self._attr_name = "Remote address (ISG)"
-
-    @property
-    def native_value(self) -> Any:
-        return self.coordinator.data.system.remote_address
-
-
-class EasytronSystemErrorsSensor(_SysBase):
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coord) -> None:
-        super().__init__(coord)
-        self._attr_unique_id = f"easytron_{self._host}_system_errors"
-        self._attr_name = "System errors"
-
-    @property
-    def native_value(self) -> int:
-        return len(self.coordinator.data.system.errors)
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        return {"errors": self.coordinator.data.system.errors}
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return more details if there are any."""
+        attributes_fn = self.entity_description.attributes_fn
+        return attributes_fn(self.coordinator.data) if attributes_fn else None

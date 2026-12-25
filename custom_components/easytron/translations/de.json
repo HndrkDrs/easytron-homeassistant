@@ -1,0 +1,309 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "EASYTRON verbinden",
+        "description": "Melde dich an der lokalen Zentrale mit denselben Zugangsdaten an wie auf ihrer Webseite.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "host": "Die IP-Adresse oder der Hostname der Zentrale in deinem Netzwerk.",
+          "username": "Der Benutzer, mit dem du dich auf der Webseite der Zentrale anmeldest.",
+          "password": "Das Passwort dieses Benutzers."
+        }
+      },
+      "discovery_confirm": {
+        "title": "EASYTRON gefunden",
+        "description": "Unter {host} wurde eine Zentrale gefunden. Melde dich mit denselben Zugangsdaten an wie auf ihrer Webseite.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "username": "Der Benutzer, mit dem du dich auf der Webseite der Zentrale anmeldest.",
+          "password": "Das Passwort dieses Benutzers."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neu anmelden",
+        "description": "Die Zentrale unter {host} hat die Anmeldung abgelehnt.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "username": "Der Benutzer, mit dem du dich auf der Webseite der Zentrale anmeldest.",
+          "password": "Das Passwort dieses Benutzers."
+        }
+      },
+      "reconfigure": {
+        "title": "Verbindung ändern",
+        "description": "Ändere die Adresse oder die Zugangsdaten der Zentrale.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort"
+        },
+        "data_description": {
+          "host": "Die IP-Adresse oder der Hostname der Zentrale in deinem Netzwerk.",
+          "username": "Der Benutzer, mit dem du dich auf der Webseite der Zentrale anmeldest.",
+          "password": "Das Passwort dieses Benutzers."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Die Zentrale ist nicht erreichbar.",
+      "invalid_auth": "Benutzername oder Passwort ist falsch.",
+      "unknown": "Unerwarteter Fehler. Einzelheiten stehen im Protokoll."
+    },
+    "abort": {
+      "already_configured": "Diese Zentrale ist bereits eingerichtet.",
+      "already_in_progress": "Diese Zentrale wird gerade eingerichtet.",
+      "cannot_connect": "Unter dieser Adresse gibt es keine EASYTRON-Zentrale.",
+      "reauth_successful": "Die Anmeldung war erfolgreich.",
+      "reconfigure_successful": "Die Verbindung wurde geändert.",
+      "wrong_device": "Unter dieser Adresse ist eine andere Zentrale."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "all_rooms_standby": {
+        "name": "Alle Räume in Standby"
+      },
+      "failed": {
+        "name": "Geräteausfall"
+      },
+      "heating_active": {
+        "name": "Heizbetrieb"
+      },
+      "internet": {
+        "name": "Internetverbindung"
+      },
+      "interview_complete": {
+        "name": "Anlernen abgeschlossen"
+      },
+      "maintenance": {
+        "name": "Wartungsmodus"
+      },
+      "network_heal_running": {
+        "name": "Netzwerk-Reorganisation"
+      },
+      "standby": {
+        "name": "Standby"
+      }
+    },
+    "button": {
+      "reorganize": {
+        "name": "Z-Wave-Netzwerk reorganisieren"
+      },
+      "start_exclusion": {
+        "name": "Z-Wave-Ablernen starten"
+      },
+      "start_inclusion": {
+        "name": "Z-Wave-Anlernen starten"
+      },
+      "stop_learnmode": {
+        "name": "An- oder Ablernen beenden"
+      }
+    },
+    "number": {
+      "day_temperature": {
+        "name": "Tagtemperatur"
+      },
+      "night_temperature": {
+        "name": "Nachttemperatur"
+      }
+    },
+    "sensor": {
+      "average_battery": {
+        "name": "Durchschnittliche Batterie"
+      },
+      "client_address": {
+        "name": "Client-Adresse"
+      },
+      "controller_state": {
+        "name": "Controller-Status"
+      },
+      "direct_nodes": {
+        "name": "Direkt verbundene Geräte"
+      },
+      "failed_devices": {
+        "name": "Ausgefallene Geräte"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "home_id": {
+        "name": "Z-Wave-Home-ID"
+      },
+      "last_seen": {
+        "name": "Letzter Kontakt"
+      },
+      "max_temperature": {
+        "name": "Höchsttemperatur"
+      },
+      "mesh_built": {
+        "name": "Geräte mit Nachbarn"
+      },
+      "mesh_size": {
+        "name": "Netzgröße"
+      },
+      "min_battery": {
+        "name": "Schwächste Batterie"
+      },
+      "min_temperature": {
+        "name": "Mindesttemperatur"
+      },
+      "network_heal_last_start": {
+        "name": "Letzte Netzwerk-Reorganisation"
+      },
+      "node_id": {
+        "name": "Z-Wave-Node-ID"
+      },
+      "offline_devices": {
+        "name": "Geräte ohne Kontakt"
+      },
+      "routed_nodes": {
+        "name": "Indirekt verbundene Geräte"
+      },
+      "signal_age": {
+        "name": "Alter der letzten Funknachricht"
+      },
+      "system_errors": {
+        "name": "Systemfehler"
+      },
+      "total_devices": {
+        "name": "Geräte"
+      }
+    },
+    "time": {
+      "day_start": {
+        "name": "Tagbeginn"
+      },
+      "night_start": {
+        "name": "Nachtbeginn"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Die Zentrale hat die Anmeldung abgelehnt."
+    },
+    "invalid_schedule": {
+      "message": "Der Tag muss vor der Nacht beginnen und der aktuelle Zeitplan muss bekannt sein."
+    },
+    "kept_off": {
+      "message": "Die Zentrale lässt diesen Raum ausgeschaltet."
+    },
+    "manual_needs_target": {
+      "message": "Stelle eine Solltemperatur ein, um den Zeitplan zu verlassen."
+    },
+    "no_devices": {
+      "message": "Die Zentrale meldet keine Geräte. Möglicherweise startet sie noch."
+    },
+    "not_loaded": {
+      "message": "Es ist keine passende EASYTRON-Zentrale geladen."
+    },
+    "request_failed": {
+      "message": "Die Anfrage an die Zentrale ist fehlgeschlagen: {error}"
+    },
+    "request_rejected": {
+      "message": "Die Zentrale hat die Anfrage abgelehnt: {message}"
+    },
+    "schedule_differs": {
+      "message": "Die Zentrale hat für {room} einen anderen Zeitplan gespeichert."
+    },
+    "several_stations": {
+      "message": "Es sind mehrere Zentralen geladen. Wähle eine davon aus."
+    },
+    "standby_differs": {
+      "message": "Diese Räume haben nicht den erwarteten Standby-Zustand: {rooms}"
+    },
+    "unknown_room": {
+      "message": "Es gibt keinen Raum mit der ID {room_id}."
+    },
+    "unknown_schedule": {
+      "message": "Der Zeitplan dieses Raums ist unbekannt."
+    },
+    "unknown_temperature": {
+      "message": "Die Zentrale meldet für diese Voreinstellung keine Temperatur."
+    },
+    "wrong_device": {
+      "message": "Unter {host} ist eine andere Zentrale. Ändere die Adresse dieses Eintrags."
+    }
+  },
+  "issues": {
+    "silent_devices": {
+      "title": "{count} Heizungsgeräte ohne Kontakt",
+      "description": "Die Zentrale hat von diesen Geräten seit mehr als einem Tag nichts gehört:\n\n{devices}\n\nPrüfe oder tausche die Batterien. Hilft das nicht, bringe das Gerät testweise näher an die Zentrale oder einen Repeater. Die Meldung verschwindet, sobald sich alle Geräte wieder melden."
+    }
+  },
+  "services": {
+    "network_heal": {
+      "name": "Z-Wave-Netzwerk reorganisieren",
+      "description": "Lässt alle Geräte ihre Nachbarn neu suchen. Das dauert etwa 50 Minuten.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Zentrale",
+          "description": "Nur nötig, wenn du mehrere Zentralen verwendest."
+        }
+      }
+    },
+    "remove_device": {
+      "name": "Gerät entfernen",
+      "description": "Entfernt ein Gerät aus der Zentrale, ohne es im Funknetz abzulernen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Zentrale",
+          "description": "Nur nötig, wenn du mehrere Zentralen verwendest."
+        },
+        "device_id": {
+          "name": "Geräte-ID",
+          "description": "Die ID, die die Zentrale für das Gerät verwendet. Sie steht in den Diagnosedaten."
+        }
+      }
+    },
+    "set_room_target_temperature": {
+      "name": "Raumtemperatur einstellen",
+      "description": "Stellt die aktuelle Solltemperatur eines Raums ein. Die Thermostate holen sie beim Aufwachen ab, etwa alle fünf Minuten.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Zentrale",
+          "description": "Nur nötig, wenn du mehrere Zentralen verwendest."
+        },
+        "room_id": {
+          "name": "Raum-ID",
+          "description": "Die Nummer, die die Zentrale für den Raum verwendet."
+        },
+        "temperature": {
+          "name": "Temperatur",
+          "description": "Die neue Solltemperatur."
+        }
+      }
+    },
+    "start_exclusion": {
+      "name": "Z-Wave-Ablernen starten",
+      "description": "Erlaubt etwa 28 Sekunden lang, ein Gerät aus dem Funknetz abzulernen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Zentrale",
+          "description": "Nur nötig, wenn du mehrere Zentralen verwendest."
+        }
+      }
+    },
+    "start_inclusion": {
+      "name": "Z-Wave-Anlernen starten",
+      "description": "Erlaubt etwa 28 Sekunden lang, ein Gerät im Funknetz anzulernen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Zentrale",
+          "description": "Nur nötig, wenn du mehrere Zentralen verwendest."
+        }
+      }
+    }
+  }
+}
