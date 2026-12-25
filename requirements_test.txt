@@ -1,2 +1,4 @@
+# The version Home Assistant 2026.10 uses; newer ones do not fit the test package
+habluetooth==7.1.2
 pytest-homeassistant-custom-component==0.13.375
 ruff==0.17.8
