@@ -25,7 +25,7 @@ RELEASES = "https://github.com/HndrkDrs/easytron-homeassistant/releases/tag/"
 
 
 class System:
-    """Stands in for GitHub, HACS and Home Assistant itself."""
+    """Stands in for GitHub, the Marketplace and Home Assistant itself."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
@@ -147,3 +147,10 @@ async def test_restart_can_be_switched_off(setup: Callable) -> None:
     assert len(system.updates) == 1
     assert not system.restarts
     assert "after a restart" in system.messages[0].data["message"]
+
+
+def test_offers_marketplace_and_hacs_entities() -> None:
+    inputs = yaml_util.load_yaml(BLUEPRINT)["blueprint"]["input"]
+    filters = inputs["update"]["selector"]["entity"]["filter"]
+    assert {item["integration"] for item in filters} == {"marketplace", "hacs"}
+    assert {item["domain"] for item in filters} == {"update"}

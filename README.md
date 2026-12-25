@@ -29,13 +29,14 @@ work, but have not been tested.
 
 Requires Home Assistant 2026.10 or newer.
 
-1. In HACS open **⋮ → Custom repositories** and add
-   `https://github.com/HndrkDrs/easytron-homeassistant` as **Integration**.
+1. Open the **Marketplace** (called HACS in older versions) and add
+   `https://github.com/HndrkDrs/easytron-homeassistant` as a custom repository of
+   the type **Integration**.
 2. Download **EASYTRON (Stiebel Eltron heatapp)** and restart Home Assistant.
 3. Open **Settings → Devices & services**. If the base station was discovered,
    select **Add** there. Otherwise select **Add integration → EASYTRON**.
 
-Without HACS, copy `custom_components/easytron` into the `custom_components`
+Without the Marketplace, copy `custom_components/easytron` into the `custom_components`
 folder of your configuration and restart.
 
 | Field | Meaning |
@@ -50,7 +51,7 @@ for it again.
 
 ## Install updates automatically
 
-HACS checks custom repositories for new versions only every two days. With the
+The Marketplace checks custom repositories for new versions only every two days. With the
 included blueprint, a new release is installed within about ten minutes:
 
 1. Add the integration **Feedreader** with the address
@@ -58,8 +59,10 @@ included blueprint, a new release is installed within about ten minutes:
 2. Import the blueprint:
 
    [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FHndrkDrs%2Feasytron-homeassistant%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Feasytron%2Fauto_update.yaml)
-3. Create an automation from it. Select the feed and the update entity that HACS
-   created for this integration.
+3. Create an automation from it. Select the feed and the update entity that the
+   Marketplace created for this integration.
+4. Open the Marketplace once and accept its warning. Until then it rejects
+   installations by automations.
 
 Home Assistant **restarts by itself** after an update, because new code is only
 used after a restart. This can be switched off. Pre-releases and older versions
@@ -176,7 +179,7 @@ about every five minutes. Until then they are listed in the attribute
 ## Removal
 
 1. Delete the entry under **Settings → Devices & services → EASYTRON**.
-2. Remove the repository in HACS and restart Home Assistant.
+2. Remove the repository in the Marketplace and restart Home Assistant.
 3. If you use it, delete the update automation and the feed.
 
 Nothing is changed on the base station.

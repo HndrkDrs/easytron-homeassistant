@@ -1,9 +1,10 @@
 blueprint:
-  name: Install new releases of a HACS repository automatically
+  name: Install new releases of a custom repository automatically
   description: >-
-    HACS looks for new versions of custom repositories only every two days.
-    This automation watches the release feed on GitHub every ten minutes,
-    installs a newer version through HACS and then restarts Home Assistant.
+    The Marketplace (formerly HACS) looks for new versions of custom
+    repositories only every two days. This automation watches the release feed
+    on GitHub every ten minutes, installs a newer version through the
+    Marketplace and then restarts Home Assistant.
 
 
     Only use this for repositories you trust: their code runs unattended in
@@ -25,11 +26,15 @@ blueprint:
             - integration: feedreader
               domain: event
     update:
-      name: HACS update entity
-      description: The update entity HACS created for the same repository.
+      name: Update entity
+      description: >-
+        The update entity the Marketplace or HACS created for the same
+        repository.
       selector:
         entity:
           filter:
+            - integration: marketplace
+              domain: update
             - integration: hacs
               domain: update
     restart:

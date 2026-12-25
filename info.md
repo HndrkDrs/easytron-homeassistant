@@ -10,11 +10,11 @@ system-level diagnostics for monitoring dashboards.
 
 ## Quick start
 
-1. Add this repository as a HACS custom repository
+1. Add this repository as a custom repository in the Marketplace (formerly HACS)
    (category: **Integration**)
 2. Install the integration and restart Home Assistant
 3. **Settings → Devices & Services → Add Integration → EASYTRON**
-4. Enter your EASYTRON's local IP and credentials (defaults `Expert`/`Expert`)
+4. Enter your EASYTRON's local IP and the login of its web page
 
 The integration uses only the local HTTP API on the EASYTRON itself —
 no cloud is contacted.
