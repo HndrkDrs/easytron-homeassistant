@@ -68,6 +68,7 @@ Typ `H` ist die normale Tagtemperatur, `L` die zweite (`desiredTempDay2`, in der
 - `/api/room/switchingtimes/set2` mit `roomid`, `roomname`, `from`, `to`, `type`: je
   21 Werte durch Komma getrennt, leere Phase = leerer Text. Nutzt die App, und zwar
   mit `from` als `06:00`, `to` als `9:00` bzw. `24:00` und in 10-Minuten-Schritten.
+  Am Gerät geprüft: minutengenau, drei Phasen und ein leerer Tag werden gespeichert.
 - `roomname` ist `originalName` aus `/api/room/list`, nicht der angezeigte Name. Beide
   unterscheiden sich, sobald ein Raum umbenannt wurde.
 - `/api/room/switchingtimes/get` und `set` arbeiten mit Dezimalstunden. `set` nimmt
