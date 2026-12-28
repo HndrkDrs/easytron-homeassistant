@@ -176,6 +176,9 @@
       "system_errors": {
         "name": "System errors"
       },
+      "target_temperature": {
+        "name": "Target temperature"
+      },
       "total_devices": {
         "name": "Devices"
       }
@@ -193,8 +196,11 @@
     "auth_failed": {
       "message": "The base station rejected the login."
     },
+    "empty_schedule": {
+      "message": "The schedule needs at least one time with the day temperature."
+    },
     "invalid_schedule": {
-      "message": "Day has to start before night, and the current schedule has to be known."
+      "message": "The day has to start before its first time ends, and the night after the last one starts."
     },
     "kept_off": {
       "message": "The base station keeps this room off."
@@ -243,6 +249,10 @@
     }
   },
   "services": {
+    "get_schedule": {
+      "name": "Get schedule",
+      "description": "Returns the times with the day temperature for every weekday."
+    },
     "network_heal": {
       "name": "Reorganize Z-Wave network",
       "description": "Lets all devices search for their neighbours again. This takes about 50 minutes.",
@@ -285,6 +295,40 @@
         }
       }
     },
+    "set_schedule": {
+      "name": "Set schedule",
+      "description": "Replaces the times with the day temperature on the given weekdays. The night temperature applies in between. Other weekdays stay as they are.",
+      "fields": {
+        "monday": {
+          "name": "Monday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        },
+        "tuesday": {
+          "name": "Tuesday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        },
+        "wednesday": {
+          "name": "Wednesday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        },
+        "thursday": {
+          "name": "Thursday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        },
+        "friday": {
+          "name": "Friday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        },
+        "saturday": {
+          "name": "Saturday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        },
+        "sunday": {
+          "name": "Sunday",
+          "description": "Up to three times. 00:00 as the end means midnight. An empty list means the night temperature all day."
+        }
+      }
+    },
     "start_exclusion": {
       "name": "Start Z-Wave exclusion",
       "description": "Allows removing a device from the radio network for about 28 seconds.",
@@ -302,6 +346,20 @@
         "config_entry_id": {
           "name": "Base station",
           "description": "Only needed if you use several base stations."
+        }
+      }
+    }
+  },
+  "selector": {
+    "phase": {
+      "fields": {
+        "from": {
+          "name": "From",
+          "description": "Start of the day temperature"
+        },
+        "to": {
+          "name": "To",
+          "description": "Start of the night temperature"
         }
       }
     }

@@ -56,6 +56,26 @@ Ohne Seriennummern, Geräte-IDs, Adressen und Raumnamen der Testanlage.
 - Für die Raumthermostate nicht nötig. Als eigene Integration daneben einrichten:
   `pail23/stiebel_eltron_isg_component`.
 
+## Schaltzeiten
+
+Je Raum 21 Einträge: 7 Wochentage ab Montag mit je 3 Phasen, leere sind `null`. Eine
+Phase ist immer eine Zeit mit Tagtemperatur, dazwischen gilt die Nachttemperatur.
+Typ `H` ist die normale Tagtemperatur, `L` die zweite (`desiredTempDay2`, in der App
+„Comfort Lo“). An der Testanlage gibt es nur `H`.
+
+- `/api/room/switchingtimes/get2` mit `roomid`, `roomname`: Zeiten als `"06:00"`,
+  Tagesende als `"24:00"`. Am Gerät geprüft.
+- `/api/room/switchingtimes/set2` mit `roomid`, `roomname`, `from`, `to`, `type`: je
+  21 Werte durch Komma getrennt, leere Phase = leerer Text. Nutzt die App, und zwar
+  mit `from` als `06:00`, `to` als `9:00` bzw. `24:00` und in 10-Minuten-Schritten.
+- `roomname` ist `originalName` aus `/api/room/list`, nicht der angezeigte Name. Beide
+  unterscheiden sich, sobald ein Raum umbenannt wurde.
+- `/api/room/switchingtimes/get` und `set` arbeiten mit Dezimalstunden. `set` nimmt
+  alle Phasen als `6-14|…` und funktioniert am Gerät, speichert aber nur eine
+  Nachkommastelle: aus 23:20 wird 23:18. Deshalb nutzt die Integration `get2`/`set2`.
+- Laut Hilfe der App bleibt eine Änderung von Hand dauerhaft, wenn die Tagphase von
+  0 bis 24 Uhr geht.
+
 ## Im Code der Weboberfläche gefunden, nicht abschließend getestet
 
 - `/shared-gw/api/gateway/settemperature` mit `id`, `temperature`: einzelnes Gerät.
@@ -69,8 +89,6 @@ Ohne Seriennummern, Geräte-IDs, Adressen und Raumnamen der Testanlage.
   Beim Ausschalten sendet die App keine Räume mit, die Szene endet also vermutlich
   für alle. Die Integration setzt die übrigen Räume deshalb danach neu auf Standby.
 - `/api/scene/setrooms` mit `scene`, `rooms`: Räume einer Szene dauerhaft festlegen
-- `/api/room/switchingtimes/set2` mit `roomid`, `roomname`, `from`, `to`, `type`
-  (jeweils durch Komma getrennt). `switchingtimes/set` nutzt die App nicht.
 - Bedeutung von `roomstatus`: Zustand 1 bis 18, dazu +40 = heizt, +80 = kühlt,
   +120 = weder noch. Zustände: 1 Auto Tag, 2 Auto Nacht, 3 Party, 4 Tag, 5 Nacht,
   6 Boost, 7 Urlaub, 8 Dusche, 9 Handtuch, 10 Abwesend, 11 manuell, 12 Standby,
@@ -81,4 +99,4 @@ Ohne Seriennummern, Geräte-IDs, Adressen und Raumnamen der Testanlage.
 ## Offen
 
 - Kein Aufruf zum Ändern der Max-Temperatur gefunden.
-- `/api/room/switchingtimes/set` ist in `api.py` vorhanden, hier aber nicht getestet.
+- Wirkung einer Woche ganz ohne Schaltzeiten (immer Tag oder immer Nacht?)

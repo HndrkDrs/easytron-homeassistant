@@ -1,6 +1,7 @@
 {
   "domain": "easytron",
   "name": "EASYTRON (Stiebel Eltron heatapp)",
+  "after_dependencies": ["frontend", "http"],
   "codeowners": ["@HndrkDrs"],
   "config_flow": true,
   "dhcp": [
@@ -13,5 +14,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/HndrkDrs/easytron-homeassistant/issues",
   "requirements": [],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

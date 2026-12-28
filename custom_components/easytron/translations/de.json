@@ -176,6 +176,9 @@
       "system_errors": {
         "name": "Systemfehler"
       },
+      "target_temperature": {
+        "name": "Solltemperatur"
+      },
       "total_devices": {
         "name": "Geräte"
       }
@@ -193,8 +196,11 @@
     "auth_failed": {
       "message": "Die Zentrale hat die Anmeldung abgelehnt."
     },
+    "empty_schedule": {
+      "message": "Der Wochenplan braucht mindestens eine Tagphase."
+    },
     "invalid_schedule": {
-      "message": "Der Tag muss vor der Nacht beginnen und der aktuelle Zeitplan muss bekannt sein."
+      "message": "Der Tag muss vor dem Ende der ersten Tagphase beginnen und die Nacht nach dem Anfang der letzten."
     },
     "kept_off": {
       "message": "Die Zentrale lässt diesen Raum ausgeschaltet."
@@ -243,6 +249,10 @@
     }
   },
   "services": {
+    "get_schedule": {
+      "name": "Wochenplan lesen",
+      "description": "Gibt für jeden Wochentag die Zeiten mit Tagtemperatur zurück."
+    },
     "network_heal": {
       "name": "Z-Wave-Netzwerk reorganisieren",
       "description": "Lässt alle Geräte ihre Nachbarn neu suchen. Das dauert etwa 50 Minuten.",
@@ -285,6 +295,40 @@
         }
       }
     },
+    "set_schedule": {
+      "name": "Wochenplan ändern",
+      "description": "Ersetzt die Zeiten mit Tagtemperatur an den angegebenen Wochentagen. Dazwischen gilt die Nachttemperatur. Andere Wochentage bleiben, wie sie sind.",
+      "fields": {
+        "monday": {
+          "name": "Montag",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        },
+        "tuesday": {
+          "name": "Dienstag",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        },
+        "wednesday": {
+          "name": "Mittwoch",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        },
+        "thursday": {
+          "name": "Donnerstag",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        },
+        "friday": {
+          "name": "Freitag",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        },
+        "saturday": {
+          "name": "Samstag",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        },
+        "sunday": {
+          "name": "Sonntag",
+          "description": "Bis zu drei Zeiten. 00:00 als Ende bedeutet Mitternacht. Eine leere Liste bedeutet den ganzen Tag Nachttemperatur."
+        }
+      }
+    },
     "start_exclusion": {
       "name": "Z-Wave-Ablernen starten",
       "description": "Erlaubt etwa 28 Sekunden lang, ein Gerät aus dem Funknetz abzulernen.",
@@ -302,6 +346,20 @@
         "config_entry_id": {
           "name": "Zentrale",
           "description": "Nur nötig, wenn du mehrere Zentralen verwendest."
+        }
+      }
+    }
+  },
+  "selector": {
+    "phase": {
+      "fields": {
+        "from": {
+          "name": "Von",
+          "description": "Beginn der Tagtemperatur"
+        },
+        "to": {
+          "name": "Bis",
+          "description": "Beginn der Nachttemperatur"
         }
       }
     }

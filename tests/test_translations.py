@@ -67,7 +67,10 @@ def test_actions() -> None:
     icons = json.loads((COMPONENT / "icons.json").read_text("utf-8"))
     assert actions.keys() == ENGLISH["services"].keys() == icons["services"].keys()
     for name, action in actions.items():
-        assert action["fields"].keys() == ENGLISH["services"][name]["fields"].keys()
+        assert (
+            action.get("fields", {}).keys()
+            == ENGLISH["services"][name].get("fields", {}).keys()
+        )
 
 
 def test_icons_belong_to_entities() -> None:

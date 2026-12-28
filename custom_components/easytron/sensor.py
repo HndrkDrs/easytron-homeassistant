@@ -145,8 +145,18 @@ DEVICE_SENSORS = (
     ),
 )
 
-# Read-only: neither the web interface nor the app can change these.
 ROOM_SENSORS = (
+    # Home Assistant keeps long-term statistics of sensors, but not of the target
+    # of a thermostat.
+    RoomSensorDescription(
+        key="target_temperature",
+        translation_key="target_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda room: room.desired_temperature,
+    ),
+    # Read-only: neither the web interface nor the app can change these.
     RoomSensorDescription(
         key="min_temperature",
         translation_key="min_temperature",

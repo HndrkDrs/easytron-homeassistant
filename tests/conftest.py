@@ -31,7 +31,7 @@ ENTRY_DATA = {CONF_HOST: HOST, **LOGIN}
 DAY = 86400
 
 
-def week(*slots: tuple[float, float], kind: str = "H") -> list[dict | None]:
+def week(*slots: tuple[str, str], kind: str = "H") -> list[dict | None]:
     """Return the same slots for every weekday."""
     day = [{"from": a, "to": b, "type": kind} for a, b in slots]
     return (day + [None] * (3 - len(day))) * 7
@@ -61,7 +61,10 @@ class FakeStation:
         self.ages = {"a": 60, "b": 60, "c": 60, "d": 60}
         self.rooms = {1: self.room(1, "Living"), 2: self.room(2, "Office")}
         self.room_devices = {1: ["a", "b"], 2: ["c"]}
-        self.schedules = {1: week((6, 14)), 2: week((6, 14))}
+        self.schedules = {
+            1: week(("06:00", "14:00")),
+            2: week(("06:00", "14:00")),
+        }
 
     @staticmethod
     def module(name: str, room: str, node: int, **extra: Any) -> dict[str, Any]:
@@ -82,6 +85,7 @@ class FakeStation:
         return {
             "id": room_id,
             "name": name,
+            "originalName": f"Old {name}",
             "desiredTemperature": 21,
             "roomstatus": 121,
             "desiredTempDay": 21,
@@ -185,18 +189,21 @@ class FakeStation:
                 room["roomstatus"] = 132 if on else 121
         return result
 
-    def room_switchingtimes_get(self, data: dict[str, Any]) -> dict[str, Any]:
-        return {"switchingtimes": self.schedules[int(data["roomid"])]}
+    def room_switchingtimes_get2(self, data: dict[str, Any]) -> dict[str, Any]:
+        room = self.rooms[int(data["roomid"])]
+        if data["roomname"] != room.get("originalName"):
+            return {"success": False, "message": "wrong name"}
+        return {"switchingtimes": self.schedules[room["id"]]}
 
-    def room_switchingtimes_set(self, data: dict[str, Any]) -> dict[str, Any]:
+    def room_switchingtimes_set2(self, data: dict[str, Any]) -> dict[str, Any]:
         result = self.write("schedule", data)
-        if not self.ignore_schedule:
+        if not (self.ignore_schedule or self.reject_writes):
+            columns = [data[key].split(",") for key in ("from", "to", "type")]
             self.schedules[int(data["roomid"])] = [
-                dict(zip(("from", "to"), map(float, p.split("-")), strict=True))
-                | {"type": "H"}
-                if p
+                {"from": start, "to": end.rjust(5, "0"), "type": kind}
+                if start
                 else None
-                for p in data["switchingtimes"].split("|")
+                for start, end, kind in zip(*columns, strict=True)
             ]
         return result
 

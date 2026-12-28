@@ -9,7 +9,7 @@ from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from .conftest import DAY, FakeStation
+from .conftest import DAY, FakeStation, week
 
 LIVING, OFFICE = "climate.living", "climate.office"
 pytestmark = pytest.mark.usefixtures("loaded")
@@ -151,6 +151,16 @@ async def test_auto_returns_to_schedule(
     await update()
     await call(hass, "set_hvac_mode", hvac_mode="auto")
     assert station.writes == [("temperature", {"roomid": 1, "temperature": expected})]
+
+
+async def test_auto_with_second_day_temperature(
+    hass: HomeAssistant, station: FakeStation, update
+) -> None:
+    station.rooms[1].update(roomstatus=131, desiredTemperature=23, desiredTempDay2=19)
+    station.schedules[1] = week(("06:00", "14:00"), kind="L")
+    await update(3)
+    await call(hass, "set_hvac_mode", hvac_mode="auto")
+    assert station.writes == [("temperature", {"roomid": 1, "temperature": 19})]
 
 
 async def test_auto_needs_a_schedule(

@@ -41,6 +41,7 @@ async def test_sensors(hass: HomeAssistant, everything: MockConfigEntry) -> None
         "sensor.living_radiator_last_contact": "2026-12-24T08:59:00+00:00",
         "sensor.living_radiator_z_wave_node_id": "2",
         "sensor.living_radiator_age_of_last_radio_message": "30",
+        "sensor.living_target_temperature": "21.0",
         "sensor.living_min_temperature": "18.0",
         "sensor.living_max_temperature": "28.0",
         "sensor.easytron_devices_without_contact": "0",
@@ -161,21 +162,24 @@ async def test_times(
 ) -> None:
     assert value(hass, "time.living_day_start") == "06:00:00"
     assert value(hass, "time.living_night_start") == "14:00:00"
-    await set_time(hass, "night", "22:30:00")
-    assert value(hass, "time.living_night_start") == "22:30:00"
+    await set_time(hass, "night", "22:20:00")
+    assert value(hass, "time.living_night_start") == "22:20:00"
     await set_time(hass, "night", "00:00:00")
     assert value(hass, "time.living_night_start") == "00:00:00"
     await set_time(hass, "day", "00:00:00")
     state = hass.states.get("time.living_day_start")
     assert state.attributes["always_day_mode"] is True
-    written = [data["switchingtimes"] for _, data in station.writes]
-    assert written == ["|".join([day] * 7) for day in ("6-22.5||", "6-24||", "0-24||")]
+    written = [(data["from"], data["to"]) for _, data in station.writes]
+    assert written == [
+        (",".join([start + ",,"] * 7), ",".join([end + ",,"] * 7))
+        for start, end in (("06:00", "22:20"), ("06:00", "24:00"), ("00:00", "24:00"))
+    ]
 
 
 async def test_time_errors(
     hass: HomeAssistant, station: FakeStation, loaded: MockConfigEntry
 ) -> None:
-    with pytest.raises(ServiceValidationError, match="before night"):
+    with pytest.raises(ServiceValidationError, match="first time ends"):
         await set_time(hass, "day", "15:00:00")
     assert station.writes == []
     station.ignore_schedule = True
@@ -190,6 +194,9 @@ async def test_unknown_schedule(
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert value(hass, "time.living_day_start") == "unknown"
+    with pytest.raises(ServiceValidationError, match="unknown"):
+        await set_time(hass, "day", "07:00:00")
+    assert station.writes == []
 
 
 @pytest.mark.parametrize(

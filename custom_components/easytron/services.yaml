@@ -39,3 +39,39 @@ remove_device:
       selector:
         text:
     config_entry_id: *config_entry_id
+
+get_schedule:
+  target:
+    entity:
+      integration: easytron
+      domain: climate
+
+set_schedule:
+  target:
+    entity:
+      integration: easytron
+      domain: climate
+  fields:
+    monday: &day
+      example: '[{"from": "06:00", "to": "09:00"}, {"from": "16:30", "to": "22:00"}]'
+      selector:
+        object:
+          multiple: true
+          label_field: from
+          description_field: to
+          translation_key: phase
+          fields:
+            from:
+              required: true
+              selector:
+                time:
+            to:
+              required: true
+              selector:
+                time:
+    tuesday: *day
+    wednesday: *day
+    thursday: *day
+    friday: *day
+    saturday: *day
+    sunday: *day

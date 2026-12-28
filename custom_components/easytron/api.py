@@ -304,15 +304,21 @@ class EasytronClient:
             )
         return await self.call("/api/scene/set", params)
 
-    async def get_switchingtimes(self, room_id: int) -> dict[str, Any]:
-        return await self.call("/api/room/switchingtimes/get", {"roomid": room_id})
+    # Without the "2" the times are decimal hours, and the base station keeps
+    # only one decimal: 23:20 would become 23:18.
+    async def get_switchingtimes(self, room_id: int, room_name: str) -> dict[str, Any]:
+        return await self.call(
+            "/api/room/switchingtimes/get2",
+            {"roomid": room_id, "roomname": room_name},
+        )
 
     async def set_switchingtimes(
-        self, room_id: int, switchingtimes: str
+        self, room_id: int, room_name: str, times: dict[str, str]
     ) -> dict[str, Any]:
+        """Replace the whole week with "from", "to" and "type"."""
         return await self.call(
-            "/api/room/switchingtimes/set",
-            {"roomid": room_id, "switchingtimes": switchingtimes},
+            "/api/room/switchingtimes/set2",
+            {"roomid": room_id, "roomname": room_name, **times},
         )
 
     async def reorganize(self) -> dict[str, Any]:

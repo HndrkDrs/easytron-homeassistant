@@ -14,18 +14,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import DOMAIN
 from .coordinator import EasytronConfigEntry
 from .entity import EasytronRoomEntity, async_add_devices_and_rooms
-from .schedule import change_window, day_window
+from .schedule import END_OF_DAY, change_window, day_window, parse_week
 
 PARALLEL_UPDATES = 1
 
 DAY_START = "day_start"
 NIGHT_START = "night_start"
-
-
-def _hours_to_time(hours: float) -> dt_time:
-    """Convert float hours to a time; 24 becomes 00:00."""
-    minutes = round(hours * 60) % (24 * 60)
-    return dt_time(hour=minutes // 60, minute=minutes % 60)
 
 
 async def async_setup_entry(
@@ -58,24 +52,34 @@ class EasytronScheduleTime(EasytronRoomEntity, TimeEntity):
     @property
     def native_value(self) -> dt_time | None:
         """Return the start time. 00:00 for the night means end of the day."""
-        window = day_window(self.room.schedule)
-        return _hours_to_time(window[self._key == NIGHT_START]) if window else None
+        window = day_window(parse_week(self.room.schedule))
+        if window is None:
+            return None
+        minutes = window[self._key == NIGHT_START] % END_OF_DAY
+        return dt_time(hour=minutes // 60, minute=minutes % 60)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Tell whether the room never uses the night temperature."""
-        window = day_window(self.room.schedule)
-        return {"always_day_mode": None if window is None else window == (0, 24)}
+        week = parse_week(self.room.schedule)
+        if week is None:
+            return {"always_day_mode": None}
+        return {"always_day_mode": [p[:2] for p in week[0]] == [(0, END_OF_DAY)]}
 
     async def async_set_value(self, value: dt_time) -> None:
         """Change the start time on all weekdays."""
-        hours = value.hour + value.minute / 60
+        minutes = value.hour * 60 + value.minute
         if self._key == NIGHT_START:
-            hours = hours or 24.0
+            minutes = minutes or END_OF_DAY
+        week = await self.coordinator.async_read_room_schedule(self._room_id)
+        if week is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="unknown_schedule"
+            )
         try:
-            slots = change_window(self.room.schedule, **{self._key: hours})
+            week = change_window(week, **{self._key: minutes})
         except ValueError as err:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="invalid_schedule"
             ) from err
-        await self.coordinator.async_set_room_schedule(self._room_id, slots)
+        await self.coordinator.async_set_room_schedule(self._room_id, week)

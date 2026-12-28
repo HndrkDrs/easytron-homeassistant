@@ -19,6 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import EasytronApiError, EasytronAuthError, EasytronClient
+from .card import async_register_card
 from .const import DOMAIN
 from .coordinator import EasytronConfigEntry, EasytronCoordinator
 from .entity import hub_device_details
@@ -39,6 +40,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the actions, so automations using them can always be checked."""
     async_setup_services(hass)
+    await async_register_card(hass)
     return True
 
 

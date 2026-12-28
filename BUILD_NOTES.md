@@ -2,7 +2,8 @@
 
 `custom_components/easytron`: `api.py` is the HTTP client, `coordinator.py` polls
 and writes, `schedule.py` converts switching times, `entity.py` has the base
-classes, `services.py` the actions. `quality_scale.yaml` lists how the
+classes, `services.py` the actions. `card.py` offers the dashboard card, which is one
+file without a build step: `www/schedule-card.js`. `quality_scale.yaml` lists how the
 integration meets the Home Assistant quality rules.
 
 ## Login and signing

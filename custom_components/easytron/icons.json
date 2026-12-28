@@ -37,9 +37,11 @@
     }
   },
   "services": {
+    "get_schedule": { "service": "mdi:calendar-search" },
     "network_heal": { "service": "mdi:graph-outline" },
     "remove_device": { "service": "mdi:delete-outline" },
     "set_room_target_temperature": { "service": "mdi:thermometer" },
+    "set_schedule": { "service": "mdi:calendar-edit" },
     "start_exclusion": { "service": "mdi:link-variant-off" },
     "start_inclusion": { "service": "mdi:link-variant-plus" }
   }

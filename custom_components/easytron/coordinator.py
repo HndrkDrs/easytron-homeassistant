@@ -35,7 +35,7 @@ from .const import (
     UPDATE_INTERVAL,
     VERSION_UPDATE_INTERVAL,
 )
-from .schedule import Slot, format_slots, is_day_at, parse_slots
+from .schedule import SECOND_DAY, Week, format_week, parse_week, phase_at
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,8 +104,11 @@ class RoomState:
     name: str
     min_temperature: float | None
     max_temperature: float | None
+    # Name inside the base station, which stays the same if a room is renamed
+    original_name: str | None = None
     desired_temperature: float | None = None
     desired_temp_day: float | None = None
+    desired_temp_day2: float | None = None
     desired_temp_night: float | None = None
     actual_temperature: float | None = None
     is_comfort_mode: bool | None = None
@@ -139,11 +142,15 @@ class RoomState:
     @property
     def scheduled_temperature(self) -> float | None:
         """Target the schedule asks for right now, or None if unknown."""
-        now = dt_util.now()
-        day = is_day_at(self.schedule, now.weekday(), now.hour + now.minute / 60)
-        if day is None:
+        if (week := parse_week(self.schedule)) is None:
             return None
-        return self.desired_temp_day if day else self.desired_temp_night
+        now = dt_util.now()
+        phase = phase_at(week, now.weekday(), now.hour * 60 + now.minute)
+        if phase is None:
+            return self.desired_temp_night
+        if phase.type == SECOND_DAY and self.desired_temp_day2 is not None:
+            return self.desired_temp_day2
+        return self.desired_temp_day
 
     @property
     def _is_below_night(self) -> bool:
@@ -279,19 +286,29 @@ class EasytronCoordinator(DataUpdateCoordinator[EasytronData]):
         await asyncio.sleep(CHANGE_DELAY)
         await self._show_changed_rooms()
 
-    async def async_set_room_schedule(self, room_id: int, slots: list[Slot]) -> None:
-        """Write a schedule and verify what the base station stored."""
-        await self.async_request(
-            self.client.set_switchingtimes(room_id, format_slots(slots))
-        )
-        await asyncio.sleep(CHANGE_DELAY)
-        result = await self.async_request(self.client.get_switchingtimes(room_id))
-        stored = result.get("switchingtimes")
+    async def async_read_room_schedule(self, room_id: int) -> Week | None:
+        """Read the schedule now. It may have been changed in the app."""
         room = self.data.rooms[room_id]
+        result = await self.async_request(
+            self.client.get_switchingtimes(room_id, room.original_name or room.name)
+        )
+        stored = result.get("switchingtimes")
         if stored:
             self._schedules[room_id] = room.schedule = stored
+        return parse_week(stored)
+
+    async def async_set_room_schedule(self, room_id: int, week: Week) -> None:
+        """Write a schedule and verify what the base station stored."""
+        room = self.data.rooms[room_id]
+        await self.async_request(
+            self.client.set_switchingtimes(
+                room_id, room.original_name or room.name, format_week(week)
+            )
+        )
+        await asyncio.sleep(CHANGE_DELAY)
+        stored = await self.async_read_room_schedule(room_id)
         await self._show_changed_rooms()
-        if parse_slots(stored) != slots:
+        if stored != week:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="schedule_differs",
@@ -389,7 +406,9 @@ class EasytronCoordinator(DataUpdateCoordinator[EasytronData]):
                     )
                 room = rooms[rid]
                 room.desired_temperature = _as_float(rl.get("desiredTemperature"))
+                room.original_name = rl.get("originalName") or room.original_name
                 room.desired_temp_day = _as_float(rl.get("desiredTempDay"))
+                room.desired_temp_day2 = _as_float(rl.get("desiredTempDay2"))
                 room.desired_temp_night = _as_float(rl.get("desiredTempNight"))
                 room.actual_temperature = _as_float(rl.get("actualTemperature"))
                 room.is_comfort_mode = rl.get("isComfortMode")
@@ -487,8 +506,10 @@ class EasytronCoordinator(DataUpdateCoordinator[EasytronData]):
 
     async def _read_schedules(self, data: EasytronData) -> None:
         if self._is_due("schedules", SLOW_UPDATE_INTERVAL):
-            for rid in data.rooms:
-                result = await self._optional(self.client.get_switchingtimes(rid))
+            for rid, room in data.rooms.items():
+                result = await self._optional(
+                    self.client.get_switchingtimes(rid, room.original_name or room.name)
+                )
                 if result.get("switchingtimes"):
                     self._schedules[rid] = result["switchingtimes"]
         for rid, room in data.rooms.items():

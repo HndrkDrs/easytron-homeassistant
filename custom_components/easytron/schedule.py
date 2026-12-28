@@ -1,131 +1,138 @@
 """Pure helpers for heatapp switching times (no Home Assistant imports).
 
-The base station returns 21 entries: 7 weekdays with 3 slots each. A used slot
-is ``{"from": 6, "to": 22, "type": "H"}``, an unused one is ``None``. Writing
-uses the same order as a pipe-separated string of ``from-to`` pairs.
-
-The ``type`` decides what a slot means:
-
-* ``H`` - heating: the slot is a *day* period, everything else is night.
-* ``L`` (or no type) - the slot is a *night* period, everything else is day.
-  A slot spanning 0-24 is how the app stores "always day" in this variant.
+The base station returns 21 entries: 7 weekdays (Monday first) with 3 slots
+each. A used slot is ``{"from": "06:00", "to": "22:00", "type": "H"}``, an unused
+one is ``None``. Every slot is a time with a day temperature, the night
+temperature applies in between. The type tells which one: ``H`` is the normal day
+temperature, ``L`` the second one that some base stations offer.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from itertools import pairwise
+from typing import Any, NamedTuple
 
-DAYS = 7
+WEEKDAYS = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
 SLOTS_PER_DAY = 3
-SLOT_COUNT = DAYS * SLOTS_PER_DAY
+END_OF_DAY = 24 * 60
 
-Slot = tuple[float, float] | None
-
-
-def parse_slots(switchingtimes: list[Any] | None) -> list[Slot]:
-    """Return exactly 21 slots as (from, to) or None."""
-    slots: list[Slot] = []
-    for entry in (switchingtimes or [])[:SLOT_COUNT]:
-        if not entry or entry.get("from") is None or entry.get("to") is None:
-            slots.append(None)
-        else:
-            slots.append((float(entry["from"]), float(entry["to"])))
-    return slots + [None] * (SLOT_COUNT - len(slots))
+DAY = "H"
+SECOND_DAY = "L"
 
 
-def is_day_schedule(switchingtimes: list[Any] | None) -> bool:
-    """True if the slots describe day periods (type H)."""
-    return any(e and e.get("type") == "H" for e in switchingtimes or [])
+class Phase(NamedTuple):
+    """A time with the day temperature, in minutes since midnight."""
+
+    start: int
+    end: int
+    type: str = DAY
 
 
-def day_window(switchingtimes: list[Any] | None) -> tuple[float, float] | None:
-    """Return (day start, night start) in hours for the first weekday.
+# The sorted phases of all seven weekdays
+type Week = list[list[Phase]]
 
-    (0, 24) means "always day". None means the schedule is unknown or empty.
+
+def _minutes(text: str) -> int:
+    hours, minutes = text.split(":")[:2]
+    return int(hours) * 60 + int(minutes)
+
+
+def _text(minutes: int) -> str:
+    return f"{minutes // 60:02}:{minutes % 60:02}"
+
+
+def parse_week(switchingtimes: list[Any] | None) -> Week | None:
+    """Return the phases of all weekdays, or None if there are none at all.
+
+    What the base station does with a completely empty week is not known.
     """
-    used = [s for s in parse_slots(switchingtimes)[:SLOTS_PER_DAY] if s]
-    if not used:
+    week: Week = [[] for _ in WEEKDAYS]
+    try:
+        for index, slot in enumerate(switchingtimes or []):
+            if slot and slot["from"] and slot["to"]:
+                end = _minutes(slot["to"]) or END_OF_DAY
+                phase = Phase(_minutes(slot["from"]), end, slot.get("type") or DAY)
+                week[index // SLOTS_PER_DAY].append(phase)
+    except AttributeError, IndexError, KeyError, TypeError, ValueError:
         return None
-    if is_day_schedule(switchingtimes):
-        return min(s[0] for s in used), max(s[1] for s in used)
-    if all(s == (0, 24) for s in used):
-        return 0.0, 24.0
-    day_start, night_start = 0.0, 24.0
-    for start, end in used:
-        if start < 1:
-            day_start = end
-        if end >= 23.5:
-            night_start = start
-    return day_start, night_start
+    # Some base stations return the same phase twice for "always day".
+    return [sorted(set(day)) for day in week] if any(week) else None
 
 
-def is_day_at(
-    switchingtimes: list[Any] | None, weekday: int, hours: float
-) -> bool | None:
-    """Tell whether the day temperature applies (weekday 0 = Monday).
+def format_week(week: Week) -> dict[str, str]:
+    """Return the parameters for /api/room/switchingtimes/set2, like the app."""
+    slots: list[Phase | None] = []
+    for day in week:
+        slots += [*day, *[None] * (SLOTS_PER_DAY - len(day))]
+    return {
+        "from": ",".join(_text(slot.start) if slot else "" for slot in slots),
+        "to": ",".join(
+            f"{slot.end // 60}:{slot.end % 60:02}" if slot else "" for slot in slots
+        ),
+        "type": ",".join(slot.type if slot else "" for slot in slots),
+    }
 
-    None means the schedule is unknown or empty.
-    """
-    slots = parse_slots(switchingtimes)
-    if not any(slots):
+
+def week_to_dict(week: Week | None) -> dict[str, list[dict[str, str]]]:
+    """Return a readable schedule by weekday."""
+    return {
+        name: [
+            {"from": _text(phase.start), "to": _text(phase.end)}
+            | ({} if phase.type == DAY else {"type": phase.type})
+            for phase in day
+        ]
+        for name, day in zip(WEEKDAYS, week or [[]] * len(WEEKDAYS), strict=True)
+    }
+
+
+def check_day(phases: list[Phase]) -> list[Phase]:
+    """Return the phases of a day in order. Raise ValueError if they do not fit."""
+    day = sorted(phases)
+    if len(day) > SLOTS_PER_DAY:
+        raise ValueError(f"a day has at most {SLOTS_PER_DAY} phases")
+    if any(phase.start >= phase.end for phase in day):
+        raise ValueError("a phase has to end after it starts")
+    if any(a.end > b.start for a, b in pairwise(day)):
+        raise ValueError("phases must not overlap")
+    return day
+
+
+def day_window(week: Week | None) -> tuple[int, int] | None:
+    """Return the first start and the last end of the first weekday."""
+    if not week or not week[0]:
         return None
-    today = slots[weekday * SLOTS_PER_DAY : (weekday + 1) * SLOTS_PER_DAY]
-    inside = any(s and s[0] <= hours < s[1] for s in today)
-    if is_day_schedule(switchingtimes):
-        return inside
-    return not inside or (0, 24) in today
+    return week[0][0].start, week[0][-1].end
+
+
+def phase_at(week: Week, weekday: int, minute: int) -> Phase | None:
+    """Return the phase at this time (weekday 0 = Monday), or None at night."""
+    for phase in week[weekday]:
+        if phase.start <= minute < phase.end:
+            return phase
+    return None
 
 
 def change_window(
-    switchingtimes: list[Any] | None,
-    *,
-    day_start: float | None = None,
-    night_start: float | None = None,
-) -> list[Slot]:
-    """Return new slots with another day start and/or night start on all days.
+    week: Week, *, day_start: int | None = None, night_start: int | None = None
+) -> Week:
+    """Return a week with another first start and/or last end on all days.
 
-    Raises ValueError if the result would not be a valid schedule.
+    Breaks during the day survive. Raises ValueError if a day does not fit.
     """
-    slots = parse_slots(switchingtimes)
-    if not any(slots):
-        raise ValueError("the current schedule is empty or unknown")
-
-    if not is_day_schedule(switchingtimes):
-        current = day_window(switchingtimes) or (0.0, 24.0)
-        start = current[0] if day_start is None else day_start
-        end = current[1] if night_start is None else night_start
-        if start >= end:
-            raise ValueError("day must start before night")
-        return _night_slots(start, end) * DAYS
-
-    result: list[Slot] = []
-    for day in range(DAYS):
-        used = sorted(
-            s for s in slots[day * SLOTS_PER_DAY : (day + 1) * SLOTS_PER_DAY] if s
-        )
-        if used:
-            # Only move the outer edges, so breaks during the day survive.
-            if day_start is not None:
-                used[0] = (day_start, used[0][1])
-            if night_start is not None:
-                used[-1] = (used[-1][0], night_start)
-            if any(start >= end for start, end in used):
-                raise ValueError("day must start before night")
-        result.extend(used + [None] * (SLOTS_PER_DAY - len(used)))
+    result: Week = []
+    for day in week:
+        phases = list(day)
+        if phases and day_start is not None:
+            phases[0] = phases[0]._replace(start=day_start)
+        if phases and night_start is not None:
+            phases[-1] = phases[-1]._replace(end=night_start)
+        result.append(check_day(phases))
     return result
-
-
-def _night_slots(day_start: float, night_start: float) -> list[Slot]:
-    if day_start <= 0 and night_start >= 24:
-        return [(0.0, 24.0), (0.0, 24.0), None]
-    slots: list[Slot] = []
-    if day_start > 0:
-        slots.append((0.0, day_start))
-    if night_start < 24:
-        slots.append((night_start, 24.0))
-    return slots + [None] * (SLOTS_PER_DAY - len(slots))
-
-
-def format_slots(slots: list[Slot]) -> str:
-    """Serialise slots for /api/room/switchingtimes/set."""
-    return "|".join(f"{s[0]:g}-{s[1]:g}" if s else "" for s in slots)

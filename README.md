@@ -21,8 +21,8 @@ work, but have not been tested.
 ## What you can do with it
 
 - Lower single rooms when nobody is there, or when a window is open
-- Follow the schedule stored in the base station and change it from Home
-  Assistant
+- Follow the weekly schedule stored in the base station and change it from Home
+  Assistant, with up to three times a day
 - Get a message when a thermostat loses contact or its battery runs low
 
 ## Installation
@@ -79,7 +79,8 @@ Entries marked with ○ are disabled at first. Enable them on the device page.
 |---|---|
 | Thermostat | `auto` follows the schedule, `heat` is a target set by hand, `off` is standby. The presets `comfort` and `sleep` use the day and night temperature. |
 | Day temperature, night temperature | The two temperatures of the schedule |
-| Start of day, start of night | Shows the first weekday, changes all weekdays. 00:00 as start of night means the end of the day. |
+| Start of day, start of night | Shows Monday, changes all weekdays. Breaks during the day stay. 00:00 as start of night means the end of the day. For single weekdays use the [dashboard card](#dashboard-card). |
+| Target temperature | The current target as a sensor, so that Home Assistant keeps long-term statistics of it |
 | Standby | Whether the room is off |
 | ○ Minimum and maximum temperature | Limits for the target, read-only |
 
@@ -93,20 +94,60 @@ Z-Wave network, and buttons for pairing and reorganizing it
 A repair message appears if a battery powered device had no contact for more than
 a day.
 
+## Dashboard card
+
+The integration brings a card that shows and edits the weekly schedule of a
+room. Add it to a dashboard with **Add card → EASYTRON**, or in YAML:
+
+```yaml
+type: custom:easytron-schedule-card
+entity: climate.office
+title: Schedule # optional
+```
+
+Select a weekday to change its times. A tap on other weekdays or rooms copies
+them. Nothing is sent to the base station before you select **Save**. If the card
+is missing after an update, reload the page in the browser.
+
 ## Actions
 
-All actions accept `config_entry_id`. It is only needed with several base
-stations.
+The first two actions work with thermostats as targets. The others accept
+`config_entry_id`, which is only needed with several base stations.
 
 | Action | Fields | Meaning |
 |---|---|---|
+| `easytron.get_schedule` | target | Returns the times with the day temperature for every weekday |
+| `easytron.set_schedule` | target, `monday` … `sunday` | Replaces the times of the given weekdays. Other weekdays stay as they are. |
 | `easytron.set_room_target_temperature` | `room_id`, `temperature` | Sets the target of a room by its number. `climate.set_temperature` does the same for a thermostat. |
 | `easytron.start_inclusion` | – | Allows pairing a device for about 28 seconds |
 | `easytron.start_exclusion` | – | Allows unpairing a device for about 28 seconds |
 | `easytron.network_heal` | – | Reorganizes the Z-Wave network, takes about 50 minutes |
 | `easytron.remove_device` | `device_id` | Deletes a device from the base station without unpairing it |
 
+Up to three times are possible per weekday, and the night temperature applies in
+between. The app only uses steps of ten minutes. An empty list means the night
+temperature all day, but at least one weekday needs a time. Some base stations
+have a second day temperature: `type: L` selects it for a time.
+
 ## Examples
+
+Different times on the weekend, for two rooms at once:
+
+```yaml
+actions:
+  - action: easytron.set_schedule
+    target:
+      entity_id:
+        - climate.office
+        - climate.bathroom
+    data:
+      saturday: &weekend
+        - from: "08:00"
+          to: "11:30"
+        - from: "17:00"
+          to: "24:00"
+      sunday: *weekend
+```
 
 Turn a room off while its window is open:
 
@@ -152,9 +193,10 @@ about every five minutes. Until then they are listed in the attribute
 - Standby is a single scene for all rooms. To turn one room on, the integration
   ends the scene and puts the other rooms back into standby. On a real base
   station this has only been tested with one room so far.
-- Changing the schedule has only been tested against a simulated base station.
-  The integration reads the schedule back and reports an error if it differs.
-  The week is assumed to start on Monday.
+- After a change of the schedule the integration reads it back and reports an
+  error if the base station stored something else.
+- It is not known what the base station does without any time in the whole week.
+  Home Assistant therefore shows such a schedule as unknown and does not write it.
 - Whether a room is being heated is only shown if the base station reports it.
   The tested system did not do so yet.
 - Discovery recognizes the network adapter of one known base station. Others may

@@ -124,7 +124,7 @@ async def test_optional_data_may_be_missing(
     hass: HomeAssistant, station: FakeStation, loaded: MockConfigEntry, update
 ) -> None:
     """Rooms and schedules stay known while their service is starting."""
-    station.broken = {"gateway_allmodules", "room_switchingtimes_get", "systemstate"}
+    station.broken = {"gateway_allmodules", "room_switchingtimes_get2", "systemstate"}
     await update(5)
     assert hass.states.get(CLIMATE).state == "auto"
     assert device(hass, f"{SERIAL}_room_1")
@@ -262,7 +262,7 @@ async def test_incomplete_answers(
     station.gateway_allmodules = lambda _: {
         "modules": {"rooms": {"1": {"modules": {"a": {}, "x": {}}}, "?": {}}}
     }
-    station.room_switchingtimes_get = lambda _: {}
+    station.room_switchingtimes_get2 = lambda _: {}
     await update(2)
     assert hass.states.get("climate.room_3").state == "unknown"
     limits = hass.states.get("climate.room_3").attributes

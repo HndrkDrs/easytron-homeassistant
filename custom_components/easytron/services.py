@@ -7,20 +7,25 @@ from typing import Any
 
 import probatio as vol
 
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID, ATTR_DEVICE_ID, ATTR_TEMPERATURE
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_platform_entity_service
 
 from .api import EasytronClient
 from .const import DOMAIN
 from .coordinator import EasytronConfigEntry, EasytronCoordinator
+from .schedule import DAY, END_OF_DAY, SECOND_DAY, WEEKDAYS, Phase, check_day
 
 ATTR_ROOM_ID = "room_id"
 
-SERVICE_SET_ROOM_TARGET_TEMPERATURE = "set_room_target_temperature"
+SERVICE_GET_SCHEDULE = "get_schedule"
 SERVICE_REMOVE_DEVICE = "remove_device"
+SERVICE_SET_ROOM_TARGET_TEMPERATURE = "set_room_target_temperature"
+SERVICE_SET_SCHEDULE = "set_schedule"
 
 SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
 
@@ -30,6 +35,38 @@ SIMPLE_ACTIONS: dict[str, Callable[[EasytronClient], Awaitable[dict[str, Any]]]]
     "start_inclusion": lambda client: client.start_inclusion(),
     "start_exclusion": lambda client: client.start_exclusion(),
 }
+
+
+def _start(value: Any) -> int:
+    time = cv.time(value)
+    return time.hour * 60 + time.minute
+
+
+def _end(value: Any) -> int:
+    """Midnight is the end of the day, written as 24:00 or 00:00."""
+    if value in ("24:00", "24:00:00"):
+        return END_OF_DAY
+    return _start(value) or END_OF_DAY
+
+
+def _day(phases: list[dict[str, Any]]) -> list[Phase]:
+    try:
+        return check_day([Phase(p["from"], p["to"], p["type"]) for p in phases])
+    except ValueError as err:
+        raise vol.Invalid(str(err)) from err
+
+
+DAY_SCHEMA = vol.All(
+    cv.ensure_list,
+    [
+        {
+            vol.Required("from"): _start,
+            vol.Required("to"): _end,
+            vol.Optional("type", default=DAY): vol.In((DAY, SECOND_DAY)),
+        }
+    ],
+    _day,
+)
 
 
 def _coordinator(call: ServiceCall) -> EasytronCoordinator:
@@ -94,4 +131,26 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Required(ATTR_TEMPERATURE): vol.Coerce(float),
             }
         ),
+    )
+    async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        SERVICE_GET_SCHEDULE,
+        entity_domain=CLIMATE_DOMAIN,
+        schema=None,
+        func="async_get_schedule",
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        SERVICE_SET_SCHEDULE,
+        entity_domain=CLIMATE_DOMAIN,
+        schema=vol.All(
+            cv.make_entity_service_schema(
+                {vol.Optional(day): DAY_SCHEMA for day in WEEKDAYS}
+            ),
+            cv.has_at_least_one_key(*WEEKDAYS),
+        ),
+        func="async_set_schedule",
     )

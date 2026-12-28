@@ -33,6 +33,7 @@ from .const import (
 )
 from .coordinator import DeviceState, EasytronConfigEntry
 from .entity import EasytronRoomEntity, async_add_devices_and_rooms
+from .schedule import WEEKDAYS, Phase, week_to_dict
 
 # The coordinator combines requests for several rooms itself.
 PARALLEL_UPDATES = 0
@@ -234,6 +235,28 @@ class EasytronRoomClimate(EasytronRoomEntity, ClimateEntity):
     async def async_turn_off(self) -> None:
         """Put the room into standby."""
         await self.async_set_hvac_mode(HVACMode.OFF)
+
+    async def async_get_schedule(self) -> dict[str, Any]:
+        """Return the phases with day temperature by weekday."""
+        return week_to_dict(
+            await self.coordinator.async_read_room_schedule(self._room_id)
+        )
+
+    async def async_set_schedule(self, **days: list[Phase]) -> None:
+        """Replace the phases of some weekdays and keep the others."""
+        week = [[] for _ in WEEKDAYS]
+        if len(days) < len(WEEKDAYS):
+            week = await self.coordinator.async_read_room_schedule(self._room_id)
+            if week is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="unknown_schedule"
+                )
+        week = [days.get(name, day) for name, day in zip(WEEKDAYS, week, strict=True)]
+        if not any(week):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="empty_schedule"
+            )
+        await self.coordinator.async_set_room_schedule(self._room_id, week)
 
     async def _async_leave_standby(self) -> None:
         if self.room.is_standby:
