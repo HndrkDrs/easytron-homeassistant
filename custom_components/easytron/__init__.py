@@ -20,9 +20,10 @@ from homeassistant.helpers.typing import ConfigType
 
 from .api import EasytronApiError, EasytronAuthError, EasytronClient
 from .card import async_register_card
-from .const import DOMAIN
+from .const import CONF_OBSERVE_FLOW, DOMAIN
 from .coordinator import EasytronConfigEntry, EasytronCoordinator
 from .entity import hub_device_details
+from .flow_observer import FlowObserver, flow_store
 from .services import async_setup_services
 
 PLATFORMS = [
@@ -77,6 +78,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasytronConfigEntry) -> 
         config_entry_id=entry.entry_id, **hub_device_details(coordinator)
     )
     coordinator.hub_device_id = hub_device.id
+    if entry.options.get(CONF_OBSERVE_FLOW):
+        observer = FlowObserver(hass, coordinator, entry.options)
+        await observer.async_load()
+        coordinator.flow_observer = observer
+        observer.async_update()
+        # Added before the entities, so they always show the latest result.
+        entry.async_on_unload(coordinator.async_add_listener(observer.async_update))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -86,7 +94,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: EasytronConfigEntry) ->
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         ir.async_delete_issue(hass, DOMAIN, entry.runtime_data.silent_devices_issue_id)
+        if observer := entry.runtime_data.flow_observer:
+            await observer.async_save()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: EasytronConfigEntry) -> None:
+    """Delete what was learned."""
+    await flow_store(hass, entry).async_remove()
 
 
 async def async_remove_config_entry_device(

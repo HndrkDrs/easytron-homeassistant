@@ -8,10 +8,33 @@ from typing import Any
 
 import probatio as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.components.binary_sensor import DOMAIN as BINARY_SENSOR_DOMAIN
+from homeassistant.components.input_number import DOMAIN as INPUT_NUMBER_DOMAIN
+from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
+from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN, SensorDeviceClass
+from homeassistant.config_entries import (
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    UnitOfTemperature,
+)
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -19,7 +42,21 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .api import EasytronApiError, EasytronAuthError, EasytronClient
-from .const import DEFAULT_USERNAME, DOMAIN
+from .const import (
+    CONF_CURVE_SLOPE,
+    CONF_EXCLUDED_ROOMS,
+    CONF_FLOW_TARGET,
+    CONF_FLOW_TEMPERATURE,
+    CONF_HEATING,
+    CONF_OBSERVE_FLOW,
+    CONF_OUTDOOR,
+    CONF_ROOM_SETPOINT,
+    CONF_TOLERANCE,
+    DEFAULT_TOLERANCE,
+    DEFAULT_USERNAME,
+    DOMAIN,
+)
+from .coordinator import EasytronConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +70,36 @@ LOGIN_SCHEMA = vol.Schema(
 )
 FULL_SCHEMA = vol.Schema({vol.Required(CONF_HOST): str}).extend(LOGIN_SCHEMA.schema)
 
+TEMPERATURE = EntitySelector(
+    EntitySelectorConfig(
+        domain=SENSOR_DOMAIN, device_class=SensorDeviceClass.TEMPERATURE
+    )
+)
+SETTING = EntitySelector(
+    EntitySelectorConfig(domain=[NUMBER_DOMAIN, INPUT_NUMBER_DOMAIN, SENSOR_DOMAIN])
+)
+OPTIONS_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_OBSERVE_FLOW, default=False): BooleanSelector(),
+        vol.Optional(CONF_FLOW_TARGET): TEMPERATURE,
+        vol.Optional(CONF_OUTDOOR): TEMPERATURE,
+        vol.Optional(CONF_FLOW_TEMPERATURE): TEMPERATURE,
+        vol.Optional(CONF_HEATING): EntitySelector(
+            EntitySelectorConfig(domain=BINARY_SENSOR_DOMAIN)
+        ),
+        vol.Optional(CONF_CURVE_SLOPE): SETTING,
+        vol.Optional(CONF_ROOM_SETPOINT): SETTING,
+        vol.Required(CONF_TOLERANCE, default=DEFAULT_TOLERANCE): NumberSelector(
+            NumberSelectorConfig(
+                min=0.2,
+                max=2,
+                step=0.1,
+                unit_of_measurement=UnitOfTemperature.KELVIN,
+            )
+        ),
+    }
+)
+
 
 class EasytronConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for EASYTRON."""
@@ -40,6 +107,14 @@ class EasytronConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     _host: str
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: EasytronConfigEntry,
+    ) -> EasytronOptionsFlow:
+        """Return the flow for the options."""
+        return EasytronOptionsFlow()
 
     async def _async_check(
         self, data: Mapping[str, Any]
@@ -166,5 +241,49 @@ class EasytronConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
             description_placeholders={"host": current[CONF_HOST]},
+            errors=errors,
+        )
+
+
+class EasytronOptionsFlow(OptionsFlowWithReload):
+    """Select what is needed to observe the flow temperature."""
+
+    config_entry: EasytronConfigEntry
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show and check all options."""
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input[CONF_OBSERVE_FLOW]:
+                errors = {
+                    key: "required"
+                    for key in (CONF_FLOW_TARGET, CONF_OUTDOOR)
+                    if not user_input.get(key)
+                }
+            if not errors:
+                return self.async_create_entry(data=user_input)
+        rooms = self.config_entry.runtime_data.data.rooms.values()
+        schema = OPTIONS_SCHEMA.extend(
+            {
+                vol.Optional(CONF_EXCLUDED_ROOMS): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[
+                            SelectOptionDict(value=str(room.id), label=room.name)
+                            for room in rooms
+                        ],
+                        multiple=True,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self.config_entry.options
+            ),
             errors=errors,
         )

@@ -4,7 +4,9 @@
 and writes, `schedule.py` converts switching times, `entity.py` has the base
 classes, `services.py` the actions. `card.py` offers the dashboard card, which is one
 file without a build step: `www/schedule-card.js`. `quality_scale.yaml` lists how the
-integration meets the Home Assistant quality rules.
+integration meets the Home Assistant quality rules. `flow_learner.py` learns the
+needed flow temperature and does not know Home Assistant, `flow_observer.py` feeds
+it with the rooms and the entities of the heat pump.
 
 ## Login and signing
 
@@ -30,6 +32,21 @@ short code and used if there is no serial number.
   service.
 - The login has to fail three times in a row before the user is asked again.
 - Devices and rooms are removed after three complete updates without them.
+
+## Flow temperature
+
+- The curve of the heat pump is a straight line through (outdoor, flow target),
+  with older samples fading. It starts anew if a setting changes.
+- Every finished day gives one correction of this curve. A room that is too cold
+  by `d` needs `d * (1 + ratio)` more flow, with `ratio` = (flow - room) / (room -
+  outdoor), because its valve is open and it gets as much heat as it loses.
+- Days that were warm enough with a warmer flow are ignored. Averaging them kept
+  the advice too high in the simulation.
+- `test_finds_the_lowest_flow_temperature` follows the advice in a simulated house.
+  Use it to check changes of the constants.
+- Controlling the heat pump is not implemented. It would need limits, a fallback
+  and an earlier start of the rooms: a warmer flow alone does not help as long as
+  the valves are closed at night temperature.
 
 ## Safety
 

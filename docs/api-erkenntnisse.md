@@ -49,6 +49,21 @@ Ohne Seriennummern, Geräte-IDs, Adressen und Raumnamen der Testanlage.
 - Der Z-Wave-Betriebszustand (heizt / heizt nicht) wird von den Thermostaten nicht
   unterstützt, eine Ventilstellung ist nicht vorhanden.
 
+## Heizkurve der Wärmepumpe (gemessen, Regler WPMsystem)
+
+- Der Vorlauf-Sollwert ist zwischen 5 und 10 °C außen eine Gerade: bei Steigung 0,6
+  und Komfort-Temperatur 22,5 °C sind es 35,9 °C bei 0 °C außen und 0,525 °C weniger
+  je Grad wärmer (232 Stundenwerte, mittlere Abweichung 0,02 °C).
+- 1 °C mehr Komfort-Temperatur hebt den Vorlauf um rund 1,55 °C. Das passt zu
+  1 + Steilheit, die Kurve verschiebt sich also nach rechts und nach oben.
+- Unter etwa 0 °C wird die Kurve etwas flacher.
+- Die eingestellte Minimaltemperatur begrenzt den Sollwert nach unten.
+- Die Wärmepumpe taktet um den Sollwert herum, mit Spitzen bis etwa 6 °C darüber. Im
+  Mittel trifft sie ihn.
+- Rat aus der Anleitung des Herstellers: Ist es nur in der Übergangszeit zu kühl, den
+  Raum-Sollwert erhöhen und die Steigung verringern (Beispiel: 1,0 → 0,83 und
+  20 → 23,2 °C).
+
 ## ISG (Wärmepumpe)
 
 - Modbus TCP, Regler-Typ 449 (WPMsystem). Liefert Außentemperatur, Heizkreis, Puffer,

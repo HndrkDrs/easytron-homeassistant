@@ -10,6 +10,18 @@ MODEL = "EASYTRON heatapp Zentrale"
 
 DEFAULT_USERNAME = "Expert"
 
+# Options for observing the flow temperature
+CONF_OBSERVE_FLOW = "observe_flow"
+CONF_FLOW_TARGET = "flow_target"
+CONF_OUTDOOR = "outdoor_temperature"
+CONF_FLOW_TEMPERATURE = "flow_temperature"
+CONF_HEATING = "heating_active"
+CONF_CURVE_SLOPE = "curve_slope"
+CONF_ROOM_SETPOINT = "room_setpoint"
+CONF_EXCLUDED_ROOMS = "excluded_rooms"
+CONF_TOLERANCE = "tolerance"
+DEFAULT_TOLERANCE = 0.5
+
 UPDATE_INTERVAL = timedelta(minutes=2)
 # Schedules, version and the Z-Wave mesh change rarely.
 SLOW_UPDATE_INTERVAL = timedelta(minutes=5)

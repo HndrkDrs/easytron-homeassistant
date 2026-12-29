@@ -69,6 +69,42 @@
       "wrong_device": "Unter dieser Adresse ist eine andere Zentrale."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vorlauf beobachten",
+        "description": "Die Integration kann aus deinen Räumen lernen, wie warm das Heizungswasser sein muss, und eine Heizkurve empfehlen. Sie beobachtet nur und verstellt nichts an der Wärmepumpe. Wähle die Entitäten deiner Wärmepumpe aus, sie kommen aus einer anderen Integration.",
+        "data": {
+          "observe_flow": "Vorlauf beobachten",
+          "flow_target": "Vorlauf-Solltemperatur",
+          "outdoor_temperature": "Außentemperatur",
+          "flow_temperature": "Vorlauf-Isttemperatur",
+          "heating_active": "Wärmepumpe heizt",
+          "curve_slope": "Einstellung: Steigung der Heizkurve",
+          "room_setpoint": "Einstellung: Raumtemperatur",
+          "tolerance": "Toleranz",
+          "excluded_rooms": "Räume ohne Einfluss"
+        },
+        "data_description": {
+          "observe_flow": "Fügt Sensoren mit den Ergebnissen hinzu. Der erste Rat erscheint nach etwa drei Heiztagen.",
+          "flow_target": "Die Temperatur, die die Wärmepumpe für diesen Heizkreis anstrebt.",
+          "outdoor_temperature": "Am besten der Fühler, den die Wärmepumpe selbst nutzt.",
+          "flow_temperature": "Optional. Zeigt, wie gut die Wärmepumpe ihren Sollwert hält.",
+          "heating_active": "Optional. Zählt, wie oft die Wärmepumpe am Tag startet.",
+          "curve_slope": "Optional. Ist sie ausgewählt, wird ein neuer Wert für diese Einstellung empfohlen. Außerdem fallen Änderungen dann auf.",
+          "room_setpoint": "Optional. Die Raum- oder Komfort-Temperatur, die die Heizkurve verschiebt. Ist sie ausgewählt, wird ein neuer Wert für diese Einstellung empfohlen.",
+          "tolerance": "So weit darf ein Raum im Mittel unter seiner Solltemperatur bleiben, bevor der Vorlauf als zu kalt gilt.",
+          "excluded_rooms": "Räume, die nicht mitbestimmen sollen, wie warm der Vorlauf wird, zum Beispiel wegen eines zu kleinen Heizkörpers."
+        }
+      }
+    },
+    "error": {
+      "required": "Das wird gebraucht, um den Vorlauf zu beobachten."
+    },
+    "abort": {
+      "not_loaded": "Die Zentrale muss zuerst verbunden sein."
+    }
+  },
   "entity": {
     "binary_sensor": {
       "all_rooms_standby": {
@@ -137,11 +173,26 @@
       "firmware": {
         "name": "Firmware"
       },
+      "flow_advice": {
+        "name": "Rat zum Vorlauf",
+        "state": {
+          "collecting": "Sammelt Daten",
+          "lower": "Absenken",
+          "keep": "Beibehalten",
+          "raise": "Anheben"
+        }
+      },
+      "heating_starts": {
+        "name": "Starts der Wärmepumpe gestern"
+      },
       "home_id": {
         "name": "Z-Wave-Home-ID"
       },
       "last_seen": {
         "name": "Letzter Kontakt"
+      },
+      "limiting_room": {
+        "name": "Bremsender Raum"
       },
       "max_temperature": {
         "name": "Höchsttemperatur"
@@ -161,11 +212,23 @@
       "network_heal_last_start": {
         "name": "Letzte Netzwerk-Reorganisation"
       },
+      "next_warm_up": {
+        "name": "Nächstes Aufheizen"
+      },
       "node_id": {
         "name": "Z-Wave-Node-ID"
       },
       "offline_devices": {
         "name": "Geräte ohne Kontakt"
+      },
+      "recommended_curve_slope": {
+        "name": "Empfohlene Steigung der Heizkurve"
+      },
+      "recommended_flow_temperature": {
+        "name": "Empfohlene Vorlauftemperatur"
+      },
+      "recommended_room_setpoint": {
+        "name": "Empfohlene Einstellung der Raumtemperatur"
       },
       "routed_nodes": {
         "name": "Indirekt verbundene Geräte"

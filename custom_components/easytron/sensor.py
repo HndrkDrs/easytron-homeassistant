@@ -15,24 +15,41 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    MATCH_ALL,
     PERCENTAGE,
     EntityCategory,
     UnitOfTemperature,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
-from .const import BATTERY_TYPES, TYPE_REPEATER
-from .coordinator import DeviceState, EasytronConfigEntry, EasytronData, RoomState
+from .const import (
+    BATTERY_TYPES,
+    CONF_CURVE_SLOPE,
+    CONF_HEATING,
+    CONF_ROOM_SETPOINT,
+    DOMAIN,
+    TYPE_REPEATER,
+)
+from .coordinator import (
+    DeviceState,
+    EasytronConfigEntry,
+    EasytronCoordinator,
+    EasytronData,
+    RoomState,
+)
 from .entity import (
     EasytronDeviceEntity,
     EasytronRoomEntity,
     EasytronSystemEntity,
     async_add_devices_and_rooms,
 )
+from .flow_learner import VERDICTS, Line
+from .flow_observer import FlowObserver
 
 # The coordinator reads all data at once.
 PARALLEL_UPDATES = 0
@@ -60,6 +77,16 @@ class SystemSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[EasytronData], StateType | datetime]
     attributes_fn: Callable[[EasytronData], dict[str, Any]] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class FlowSensorDescription(SensorEntityDescription):
+    """Describes a sensor about the observed flow temperature."""
+
+    value_fn: Callable[[FlowObserver], StateType | datetime]
+    attributes_fn: Callable[[FlowObserver], dict[str, Any]] | None = None
+    # Option without which there is nothing to show
+    option: str | None = None
 
 
 def _radio_frame_age(device: DeviceState) -> int | None:
@@ -307,6 +334,127 @@ SYSTEM_SENSORS = (
 )
 
 
+def _round(value: float | None, digits: int = 1) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def _curve(line: Line | None) -> dict[str, float] | None:
+    """Return the flow temperature at some outdoor temperatures."""
+    if line is None:
+        return None
+    return {f"{outdoor} °C": round(line.at(outdoor), 1) for outdoor in (-10, 0, 10)}
+
+
+def _flow_details(observer: FlowObserver) -> dict[str, Any]:
+    advice = observer.advice
+    return {
+        "current_target": _round(observer.flow_target),
+        "difference": _round(advice.difference),
+        "current_curve": _curve(advice.current_curve),
+        "recommended_curve": _curve(advice.recommended_curve),
+        "slope_learned": advice.slope_learned,
+        "observed_outdoor_temperatures": [round(t, 1) for t in advice.outdoor_range]
+        if advice.outdoor_range
+        else None,
+    }
+
+
+def _limiting_room(observer: FlowObserver) -> str | None:
+    room = next(iter(observer.advice.shortages), None)
+    return observer.room_name(room) if room else None
+
+
+def _heating_details(observer: FlowObserver) -> dict[str, Any]:
+    if (day := observer.learner.last_day) is None:
+        return {}
+    return {
+        "date": day.date,
+        "heating_hours": _round((day.heating_minutes or 0) / 60),
+        "mean_deviation_from_target": _round(day.deviation.value),
+    }
+
+
+def _warm_up_details(observer: FlowObserver) -> dict[str, Any]:
+    warm_up = observer.next_warm_up
+    return {
+        "room": warm_up.room if warm_up else None,
+        "minutes": round(warm_up.duration.total_seconds() / 60) if warm_up else None,
+        "minutes_per_degree": {
+            observer.room_name(room): round(observer.learner.minutes_per_degree(room))
+            for room in observer.learner.warm_ups
+        },
+    }
+
+
+FLOW_SENSORS = (
+    FlowSensorDescription(
+        key="flow_advice",
+        translation_key="flow_advice",
+        device_class=SensorDeviceClass.ENUM,
+        options=VERDICTS,
+        value_fn=lambda observer: observer.advice.verdict,
+        attributes_fn=lambda observer: {"days": observer.advice.days},
+    ),
+    FlowSensorDescription(
+        key="recommended_flow_temperature",
+        translation_key="recommended_flow_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda observer: _round(observer.advice.flow),
+        attributes_fn=_flow_details,
+    ),
+    FlowSensorDescription(
+        key="limiting_room",
+        translation_key="limiting_room",
+        value_fn=_limiting_room,
+        attributes_fn=lambda observer: {
+            "degrees_below_target": {
+                observer.room_name(room): round(shortage, 2)
+                for room, shortage in observer.advice.shortages.items()
+            }
+        },
+    ),
+    FlowSensorDescription(
+        key="recommended_curve_slope",
+        translation_key="recommended_curve_slope",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        option=CONF_CURVE_SLOPE,
+        value_fn=lambda observer: observer.advice.settings.slope,
+    ),
+    FlowSensorDescription(
+        key="recommended_room_setpoint",
+        translation_key="recommended_room_setpoint",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        option=CONF_ROOM_SETPOINT,
+        value_fn=lambda observer: observer.advice.settings.room_setpoint,
+    ),
+    FlowSensorDescription(
+        key="next_warm_up",
+        translation_key="next_warm_up",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda observer: (
+            warm_up.start if (warm_up := observer.next_warm_up) else None
+        ),
+        attributes_fn=_warm_up_details,
+    ),
+    FlowSensorDescription(
+        key="heating_starts",
+        translation_key="heating_starts",
+        state_class=SensorStateClass.MEASUREMENT,
+        option=CONF_HEATING,
+        value_fn=lambda observer: (
+            observer.learner.last_day.starts if observer.learner.last_day else None
+        ),
+        attributes_fn=_heating_details,
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: EasytronConfigEntry,
@@ -317,6 +465,7 @@ async def async_setup_entry(
     async_add_entities(
         EasytronSystemSensor(coordinator, description) for description in SYSTEM_SENSORS
     )
+    _add_flow_sensors(hass, coordinator, async_add_entities)
     async_add_devices_and_rooms(
         entry,
         async_add_entities,
@@ -330,6 +479,25 @@ async def async_setup_entry(
             for description in ROOM_SENSORS
         ],
     )
+
+
+def _add_flow_sensors(
+    hass: HomeAssistant,
+    coordinator: EasytronCoordinator,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the sensors that fit to the options and remove the other ones."""
+    registry = er.async_get(hass)
+    observer = coordinator.flow_observer
+    for description in FLOW_SENSORS:
+        if observer and (
+            description.option is None or observer.options.get(description.option)
+        ):
+            async_add_entities([EasytronFlowSensor(coordinator, observer, description)])
+        elif entity_id := registry.async_get_entity_id(
+            SENSOR_DOMAIN, DOMAIN, f"{coordinator.hub_id}_{description.key}"
+        ):
+            registry.async_remove(entity_id)
 
 
 class EasytronDeviceSensor(EasytronDeviceEntity, SensorEntity):
@@ -390,3 +558,32 @@ class EasytronSystemSensor(EasytronSystemEntity, SensorEntity):
         """Return more details if there are any."""
         attributes_fn = self.entity_description.attributes_fn
         return attributes_fn(self.coordinator.data) if attributes_fn else None
+
+
+class EasytronFlowSensor(EasytronSystemEntity, SensorEntity):
+    """A sensor about the observed flow temperature."""
+
+    entity_description: FlowSensorDescription
+    _unrecorded_attributes = frozenset({MATCH_ALL})
+
+    def __init__(
+        self,
+        coordinator: EasytronCoordinator,
+        observer: FlowObserver,
+        description: FlowSensorDescription,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+        self._observer = observer
+
+    @property
+    def native_value(self) -> StateType | datetime:
+        """Return the value."""
+        return self.entity_description.value_fn(self._observer)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return more details if there are any."""
+        attributes_fn = self.entity_description.attributes_fn
+        return attributes_fn(self._observer) if attributes_fn else None

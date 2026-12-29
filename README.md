@@ -24,6 +24,7 @@ work, but have not been tested.
 - Follow the weekly schedule stored in the base station and change it from Home
   Assistant, with up to three times a day
 - Get a message when a thermostat loses contact or its battery runs low
+- Find out how low the flow temperature of your heat pump can be
 
 ## Installation
 
@@ -45,9 +46,9 @@ folder of your configuration and restart.
 | Username | The user for the web page of the base station, `Expert` by default |
 | Password | The password of this user |
 
-There are no further options. Address and login can be changed later with
-**⋮ → Reconfigure**. If the base station rejects the login, Home Assistant asks
-for it again.
+Address and login can be changed later with **⋮ → Reconfigure**. If the base
+station rejects the login, Home Assistant asks for it again. The only options are
+those for the [flow temperature](#flow-temperature-advice).
 
 ## Install updates automatically
 
@@ -108,6 +109,58 @@ title: Schedule # optional
 Select a weekday to change its times. A tap on other weekdays or rooms copies
 them. Nothing is sent to the base station before you select **Save**. If the card
 is missing after an update, reload the page in the browser.
+
+## Flow temperature advice
+
+The colder the water for heating is, the less electricity a heat pump needs. The
+integration can learn from your rooms how warm it has to be. **It only observes
+and recommends, it changes nothing at the heat pump.** This is off at first.
+
+You need the entities of your heat pump from another integration. Select them
+with the gear icon (**Configure**) on the integration page:
+
+| Option | Meaning |
+|---|---|
+| Observe the flow temperature | Switches everything in this section on or off |
+| Flow target, outdoor temperature | Required. What the heat pump aims at for this heating circuit, and the sensor it uses for that |
+| Actual flow temperature, heat pump is heating | Optional, for the number of starts and how well the target is kept |
+| Setting: slope, setting: room temperature | Optional. The two settings of the heating curve. If selected, new values for them are recommended, and changes are noticed. |
+| Tolerance | How far a room may stay below its target on average, 0.5 °C by default |
+| Rooms without influence | Rooms that shall not decide how warm the flow gets |
+
+These sensors are added to the base station:
+
+| Entity | Meaning |
+|---|---|
+| Flow temperature advice | Collecting data, lower, keep or raise |
+| Recommended flow temperature | For the current outdoor temperature. The attributes contain the current and the recommended heating curve. |
+| Limiting room | The room that was furthest below its target. The attributes list all rooms. |
+| Recommended slope, recommended room temperature setting | New values for the heating curve, if the settings were selected |
+| Next warm-up | When the first room would have to start warming up to be warm at the start of its day. Known after three warm-ups. |
+| Heat pump starts yesterday | With the hours of heating and the mean deviation from the target as attributes |
+
+**How it learns:** The base station does not report valve positions. A room is
+therefore judged once its target has not changed for four hours. If a room was too
+cold on average, the flow should be warmer. If all rooms were warm enough, one
+degree less is recommended, as nobody knows yet how far it can go. Follow the
+advice in small steps and give it about three days after each change.
+
+The first advice needs three days of heating, so there is none in summer. A
+new slope is only recommended after a week with different outdoor temperatures.
+Until then the whole curve is moved.
+
+**Good to know**
+
+- One room can keep the flow warm for the whole house. If the limiting room is
+  always the same, its schedule, its radiator or the balancing of the heating may
+  be the better place to start.
+- The colder the flow, the longer rooms take to warm up after the night.
+- Rooms that are off, have an open window or lost contact are not judged.
+- It works best if the heat pump itself does not lower the flow at night.
+- One degree in the room temperature setting is expected to move the flow by one
+  degree plus the steepness of the curve. This was measured with a Stiebel Eltron
+  heat pump. With other ones the recommended setting may be less exact, but it is
+  corrected with the next days.
 
 ## Actions
 
@@ -181,7 +234,8 @@ actions:
 
 The integration polls the base station every two minutes, schedules and the
 Z-Wave network every five minutes. After a change it reads the rooms again after
-two seconds.
+two seconds. What was learned about the flow temperature is stored every 15
+minutes and deleted together with the integration.
 
 Thermostats are battery powered. They fetch a new target when they wake up,
 about every five minutes. Until then they are listed in the attribute

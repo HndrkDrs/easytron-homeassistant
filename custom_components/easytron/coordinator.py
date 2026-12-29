@@ -7,7 +7,7 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -36,6 +36,9 @@ from .const import (
     VERSION_UPDATE_INTERVAL,
 )
 from .schedule import SECOND_DAY, Week, format_week, parse_week, phase_at
+
+if TYPE_CHECKING:
+    from .flow_observer import FlowObserver
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -238,6 +241,8 @@ class EasytronCoordinator(DataUpdateCoordinator[EasytronData]):
         self.hub_id = hub_id
         # Set once the base station is in the device registry
         self.hub_device_id: str | None = None
+        # Only if this is switched on in the options
+        self.flow_observer: FlowObserver | None = None
         # Updates in a row without a device or room, by device identifier
         self.missed_updates: dict[str, int] = {}
         self._auth_failures = 0

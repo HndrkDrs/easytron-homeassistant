@@ -52,6 +52,9 @@ async def async_get_config_entry_diagnostics(
         "schedules": {
             room.id: room.schedule for room in coordinator.data.rooms.values()
         },
+        "flow": coordinator.flow_observer.learner.as_dict()
+        if coordinator.flow_observer
+        else None,
         "counts": {
             "devices": len(coordinator.data.devices),
             "rooms": len(coordinator.data.rooms),

@@ -69,6 +69,42 @@
       "wrong_device": "There is a different base station at this address."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Observe the flow temperature",
+        "description": "The integration can learn from your rooms how warm the water for heating has to be, and recommend a heating curve. It only observes and changes nothing at the heat pump. Select the entities of your heat pump, which come from another integration.",
+        "data": {
+          "observe_flow": "Observe the flow temperature",
+          "flow_target": "Flow target",
+          "outdoor_temperature": "Outdoor temperature",
+          "flow_temperature": "Actual flow temperature",
+          "heating_active": "Heat pump is heating",
+          "curve_slope": "Setting: slope of the heating curve",
+          "room_setpoint": "Setting: room temperature",
+          "tolerance": "Tolerance",
+          "excluded_rooms": "Rooms without influence"
+        },
+        "data_description": {
+          "observe_flow": "Adds sensors with the results. The first advice appears after about three days of heating.",
+          "flow_target": "The temperature the heat pump is aiming at for this heating circuit.",
+          "outdoor_temperature": "Best the sensor the heat pump itself uses.",
+          "flow_temperature": "Optional. Shows how well the heat pump keeps its target.",
+          "heating_active": "Optional. Counts how often the heat pump starts per day.",
+          "curve_slope": "Optional. If selected, a new value for this setting is recommended. It also helps to notice changes.",
+          "room_setpoint": "Optional. The room or comfort temperature that moves the heating curve. If selected, a new value for this setting is recommended.",
+          "tolerance": "How far a room may stay below its target on average before the flow counts as too cold.",
+          "excluded_rooms": "Rooms that shall not decide how warm the flow gets, for example because their radiator is too small."
+        }
+      }
+    },
+    "error": {
+      "required": "This is needed to observe the flow temperature."
+    },
+    "abort": {
+      "not_loaded": "The base station has to be connected first."
+    }
+  },
   "entity": {
     "binary_sensor": {
       "all_rooms_standby": {
@@ -137,11 +173,26 @@
       "firmware": {
         "name": "Firmware"
       },
+      "flow_advice": {
+        "name": "Flow temperature advice",
+        "state": {
+          "collecting": "Collecting data",
+          "lower": "Lower",
+          "keep": "Keep",
+          "raise": "Raise"
+        }
+      },
+      "heating_starts": {
+        "name": "Heat pump starts yesterday"
+      },
       "home_id": {
         "name": "Z-Wave home ID"
       },
       "last_seen": {
         "name": "Last contact"
+      },
+      "limiting_room": {
+        "name": "Limiting room"
       },
       "max_temperature": {
         "name": "Maximum temperature"
@@ -161,11 +212,23 @@
       "network_heal_last_start": {
         "name": "Last network reorganization"
       },
+      "next_warm_up": {
+        "name": "Next warm-up"
+      },
       "node_id": {
         "name": "Z-Wave node ID"
       },
       "offline_devices": {
         "name": "Devices without contact"
+      },
+      "recommended_curve_slope": {
+        "name": "Recommended slope of the heating curve"
+      },
+      "recommended_flow_temperature": {
+        "name": "Recommended flow temperature"
+      },
+      "recommended_room_setpoint": {
+        "name": "Recommended room temperature setting"
       },
       "routed_nodes": {
         "name": "Indirectly connected devices"
